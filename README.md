@@ -7,12 +7,10 @@ explainable alerts. A separate ML experiment studies consumption patterns.
 
 ## Team
 
-| Member | Student ID | Ownership |
-|---|---|---|
-| Noman Akhtar | 242748 | Flask app, templates, static, integration |
-| Nadir Hussain | 242754 | Bill upload, PDF extraction, OCR, parser |
-| Ayesha Khan | 242760 | Calculations, history, meter tracker, rule alerts |
-| Aleeza Noor | 242802 | ML experiment and evaluation |
+Member1: Flask app, templates, static, integration 
+Member2: Bill upload, PDF extraction, OCR, parser 
+Member3: Calculations, history, meter tracker, rule alerts 
+Member4: ML experiment and evaluation 
 
 ## Setup (Windows, PowerShell)
 
@@ -41,7 +39,7 @@ To be completed by the team. See the project master guide.
 
 ## Supported bill layout
 
-TEAM DECISION: record the provider/layout name here on Day 1.
+TEAM DECISION: record the provider/layout name.
 =======
 # BijliSamajh
 AI-Powered Electricity Bill Intelligence System
