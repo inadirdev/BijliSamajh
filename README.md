@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # BijliSamajh: AI-Powered Electricity Bill Intelligence
 
 Consumer-side web app that helps a household understand an electricity bill,
@@ -41,3 +42,7 @@ To be completed by the team. See the project master guide.
 ## Supported bill layout
 
 TEAM DECISION: record the provider/layout name here on Day 1.
+=======
+# BijliSamajh
+AI-Powered Electricity Bill Intelligence System
+>>>>>>> 6ef6bc248d14238a3d3aa4d252b17a057b764c2e
