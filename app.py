@@ -2,6 +2,9 @@
 Routes validate input and call module functions. No calculations here.
 """
 from flask import Flask
+import pytesseract
+
+pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 
 app = Flask(__name__)
 
