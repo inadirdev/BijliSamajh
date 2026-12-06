@@ -1,1 +1,26 @@
-<!-- Owner: Noman Akhtar. Purpose: PDF upload form -->
+{% extends "base.html" %}
+{% block title %}Upload a bill{% endblock %}
+{% block content %}
+<div class="page-intro"><p class="eyebrow">BILL PROCESSING</p><h1>Upload an electricity bill</h1><p>Upload a PDF or a clear bill image. Selectable PDF text is read first; scanned PDFs and images use Tesseract OCR.</p></div>
+<section class="surface-card form-card">
+  <form id="bill-upload-form" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token_value }}">
+    <label class="form-label d-block" for="bill_pdf">Bill file</label>
+    <label class="upload-dropzone" id="upload-dropzone" for="bill_pdf">
+      <input id="bill_pdf" name="bill_pdf" type="file" accept="application/pdf,.pdf,image/png,.png,image/jpeg,.jpg,.jpeg,image/webp,.webp,image/tiff,.tif,.tiff" required aria-describedby="upload-help upload-status">
+      <span class="upload-icon" aria-hidden="true">↑</span>
+      <strong>Drag and drop your bill here</strong>
+      <span class="muted">or choose a PDF or image from your device</span>
+      <span class="btn btn-outline-primary btn-sm">Browse files</span>
+    </label>
+    <p class="form-text mt-2" id="upload-help">PDF, PNG, JPEG, TIFF, or WebP · Maximum size 10 MB. The uploaded file is processed temporarily and not retained.</p>
+    <p class="upload-file-name mt-3 mb-0" id="upload-status" aria-live="polite">No file selected</p>
+    <div class="d-flex flex-wrap gap-2 mt-4">
+      <button class="btn btn-primary" id="upload-submit" type="submit">Extract bill fields</button>
+      <a class="btn btn-outline-secondary" href="{{ url_for('index') }}">Cancel</a>
+    </div>
+  </form>
+</section>
+<div class="notice-box mt-4"><strong>Your review matters.</strong> Extraction may be incomplete or uncertain. No extracted value is treated as verified until you check and confirm it.</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/upload.js') }}"></script>{% endblock %}

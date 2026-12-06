@@ -11,3 +11,21 @@ uploads/*
 Thumbs.db
 data/rewdp_sample/*
 !data/rewdp_sample/README.md
+
+# Environment files
+.env.*
+!.env.example
+
+# Python test coverage
+.coverage
+htmlcov/
+
+# IDE settings
+.idea/
+
+# REWD-P research data and generated datasets
+data/processed/
+data/rewdp_metadata/
+
+# Postman local environment globals
+postman/globals/

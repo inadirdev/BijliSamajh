@@ -1,1 +1,120 @@
-<!-- Owner: Noman Akhtar. Purpose: shared layout, navigation, Bootstrap, flash area -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token_value }}">
+  <title>{% block title %}BijliSamajh{% endblock %} · BijliSamajh</title>
+  <link href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+  {% block head %}{% endblock %}
+</head>
+<body{% if g.current_user %} class="has-assistant-widget"{% endif %}>
+  <header class="app-topbar">
+    <div class="topbar-inner">
+      <a class="navbar-brand fw-bold" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true">⚡</span> BijliSamajh</a>
+      {% if g.current_user %}
+      <div class="topbar-actions authenticated-actions">
+        <span class="profile-chip">Hello, {{ g.current_user.full_name }}</span>
+        <a class="btn btn-sm btn-outline-primary" href="{{ url_for('account') }}">Account</a>
+        <form method="post" action="{{ url_for('logout') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token_value }}">
+          <button class="btn btn-sm btn-outline-secondary" type="submit">Sign out</button>
+        </form>
+        <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-controls="primaryNav" aria-expanded="false" aria-label="Open navigation">
+          <span aria-hidden="true">☰</span>
+        </button>
+      </div>
+      {% elif not config.AUTH_ENABLED %}
+      <span class="profile-chip">Local test profile</span>
+      {% else %}
+      <div class="topbar-actions"><a class="btn btn-sm btn-outline-primary" href="{{ url_for('register') }}">Create account</a><a class="btn btn-sm btn-primary" href="{{ url_for('login') }}">Log in</a></div>
+      {% endif %}
+    </div>
+  </header>
+  <div class="app-layout">
+    {% if g.current_user or not config.AUTH_ENABLED %}
+    <aside class="app-sidebar" id="primaryNav" aria-label="Main navigation" aria-hidden="false">
+      <div class="sidebar-drawer-heading"><strong>Electricity services</strong><button class="drawer-close" type="button" id="sidebarClose" aria-label="Close navigation">×</button></div>
+      <div class="sidebar-label">Electricity services</div>
+      <nav class="sidebar-nav">
+        <a class="nav-link{% if request.endpoint == 'index' %} active{% endif %}" href="{{ url_for('index') }}"{% if request.endpoint == 'index' %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">⌂</span>Dashboard</a>
+        <a class="nav-link{% if request.endpoint == 'upload' %} active{% endif %}" href="{{ url_for('upload') }}"{% if request.endpoint == 'upload' %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">＋</span>Upload bill</a>
+        {% if session.get('bill_review') %}
+        <a class="nav-link{% if request.endpoint == 'review' %} active{% endif %}" href="{{ url_for('review') }}"{% if request.endpoint == 'review' %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">✓</span>Bill review</a>
+        {% endif %}
+        <a class="nav-link{% if request.endpoint in ('analysis_overview', 'bill_analysis') %} active{% endif %}" href="{{ url_for('analysis_overview') }}"{% if request.endpoint in ('analysis_overview', 'bill_analysis') %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">▥</span>Bill analysis</a>
+        <a class="nav-link{% if request.endpoint == 'history' %} active{% endif %}" href="{{ url_for('history') }}"{% if request.endpoint == 'history' %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">◷</span>Bill history</a>
+        <a class="nav-link{% if request.endpoint == 'alerts' %} active{% endif %}" href="{{ url_for('alerts') }}"{% if request.endpoint == 'alerts' %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">!</span>Alerts</a>
+        <a class="nav-link{% if request.endpoint == 'tracker' %} active{% endif %}" href="{{ url_for('tracker') }}"{% if request.endpoint == 'tracker' %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">⌁</span>Meter tracker</a>
+        <a class="nav-link{% if request.endpoint in ('assistant', 'assistant_chat') %} active{% endif %}" href="{{ url_for('assistant') }}"{% if request.endpoint in ('assistant', 'assistant_chat') %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">✦</span>Bijli Dost AI</a>
+        <a class="nav-link{% if request.endpoint in ('ml_results', 'ml_result_file') %} active{% endif %}" href="{{ url_for('ml_results') }}"{% if request.endpoint in ('ml_results', 'ml_result_file') %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">◌</span>ML experiment</a>
+        <a class="nav-link{% if request.endpoint == 'consumption_forecast' %} active{% endif %}" href="{{ url_for('consumption_forecast') }}"{% if request.endpoint == 'consumption_forecast' %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">↗</span>AI consumption forecast</a>
+        {% if g.current_user and g.current_user.email in config.DATABASE_MONITOR_ADMINS %}
+        <a class="nav-link{% if request.endpoint == 'database_monitor' %} active{% endif %}" href="{{ url_for('database_monitor') }}"{% if request.endpoint == 'database_monitor' %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">▤</span>Database Monitor</a>
+        {% endif %}
+        {% if g.current_user %}
+        <a class="nav-link{% if request.endpoint == 'account' %} active{% endif %}" href="{{ url_for('account') }}"{% if request.endpoint == 'account' %} aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">●</span>Account settings</a>
+        {% endif %}
+      </nav>
+      <div class="sidebar-bottom">
+        <div>Local decision-support prototype<br>Review extracted values before confirming.</div>
+        {% if g.current_user %}<form class="sidebar-logout" method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token_value }}"><button class="nav-link" type="submit"><span class="nav-icon" aria-hidden="true">↪</span>Sign out</button></form>{% endif %}
+      </div>
+    </aside>
+    {% endif %}
+    {% if g.current_user or not config.AUTH_ENABLED %}<button class="nav-backdrop" id="navBackdrop" type="button" aria-label="Close navigation" hidden></button>{% endif %}
+    <div class="app-main">
+      <main class="page-wrap">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}<div class="flash-stack">{% for category, message in messages %}<div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">{{ message }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button></div>{% endfor %}</div>{% endif %}
+        {% endwith %}
+        {% block content %}{% endblock %}
+      </main>
+      <footer class="site-footer">
+        <div class="site-footer-inner">
+          <div class="site-footer-brand">
+            <strong>Electricity Bill Intelligence</strong>
+            <span>Smart Bill Analysis · OCR · Machine Learning · AI Assistance</span>
+          </div>
+          <div class="site-footer-meta">
+            <span>Developed as an academic project.</span>
+            <span>© 2026 Electricity Bill Intelligence. All rights reserved.</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </div>
+  {% if g.current_user %}
+  <div class="assistant-widget" id="assistantWidget" data-chat-url="{{ url_for('assistant_chat') }}" data-provider-label="{{ assistant_service_status.label }}" data-provider="{{ assistant_service_status.provider }}" data-llm-connected="{{ 'true' if assistant_service_status.llm_connected else 'false' }}">
+    <button class="assistant-launcher" id="assistantLauncher" type="button" aria-controls="assistantPanel" aria-expanded="false" aria-label="Open Bijli Dost AI"><span aria-hidden="true">✦</span><span class="assistant-launcher-label">Bijli Dost</span></button>
+    <section class="assistant-panel" id="assistantPanel" role="dialog" aria-labelledby="assistantTitle" aria-modal="false" hidden>
+      <header class="assistant-panel-header">
+        <div class="assistant-heading-icon" aria-hidden="true">⚡</div>
+        <div class="assistant-heading-copy"><h2 id="assistantTitle">Bijli Dost AI</h2><p><span class="assistant-status-dot" aria-hidden="true"></span><span id="assistantAvailability">{{ assistant_service_status.label }}</span></p></div>
+        <button class="assistant-new-chat" id="assistantNewChat" type="button" aria-label="Start a new chat">＋ <span>New chat</span></button>
+        <button class="assistant-close" id="assistantClose" type="button" aria-label="Close assistant">×</button>
+      </header>
+      <div class="assistant-messages" id="assistantMessages" role="log" aria-live="polite" aria-relevant="additions text"></div>
+      <div class="assistant-suggestions" id="assistantSuggestions" aria-label="Suggested questions">
+        <span>Try a topic</span>
+        <button type="button" data-question="How much electricity did I consume?">My electricity use</button>
+        <button type="button" data-question="Why is my electricity bill so high?">Why is my bill high?</button>
+        <button type="button" data-question="Are there any meter reading problems?">Meter readings</button>
+        <button type="button" data-question="How can I save electricity?">Saving electricity</button>
+      </div>
+      <form class="assistant-compose" id="assistantCompose">
+        <label class="visually-hidden" for="assistantInput">Ask a question about your electricity records</label>
+        <textarea id="assistantInput" rows="2" maxlength="1000" placeholder="Ask a question… (Enter to send, Shift+Enter for a new line)" required></textarea>
+        <button id="assistantSend" type="submit" aria-label="Send message">➤</button>
+        <p>Answers use your verified records on this device only. Chat history stays in this tab and is not sent to an external AI.</p>
+      </form>
+    </section>
+  </div>
+  {% endif %}
+  <script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% if g.current_user %}<script src="{{ url_for('static', filename='js/assistant_chat.js') }}"></script>{% endif %}
+  {% block scripts %}{% endblock %}
+</body>
+</html>

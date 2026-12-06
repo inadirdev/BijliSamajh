@@ -1,5 +1,7 @@
 import pytest
-from modules.document_processing.validation import validate_pdf
+from PIL import Image
+
+from modules.document_processing.validation import validate_image, validate_pdf
 
 
 def test_missing_file_is_rejected(tmp_path):
@@ -33,3 +35,16 @@ def test_corrupt_pdf_is_rejected(tmp_path):
     f.write_bytes(b"this is not a real pdf")
     with pytest.raises(ValueError, match="not a readable PDF"):
         validate_pdf(str(f))
+
+
+def test_valid_image_bill_is_accepted(tmp_path):
+    image_path = tmp_path / "bill.png"
+    Image.new("RGB", (200, 100), "white").save(image_path)
+    assert validate_image(str(image_path))
+
+
+def test_corrupt_image_bill_is_rejected(tmp_path):
+    image_path = tmp_path / "bill.png"
+    image_path.write_bytes(b"not an image")
+    with pytest.raises(ValueError, match="not a readable image"):
+        validate_image(str(image_path))

@@ -1,1 +1,188 @@
-<!-- Owner: Noman Akhtar. Purpose: saved ML summary, plots and limitations -->
+{% extends "base.html" %}
+{% block title %}ML Experiment{% endblock %}
+{% block content %}
+<div class="page-intro">
+  <p class="eyebrow">CONSUMPTION PATTERN ANALYSIS</p>
+  <h1>ML Experiment</h1>
+  <p>This experiment is separate from bill calculations and rule-based alerts. An anomaly flag is not an assessment of bill correctness.</p>
+</div>
+
+<section class="experiment-overview-card mb-4">
+  <div>
+    <p class="eyebrow">EXPERIMENT OVERVIEW</p>
+    <h2>{% if summary and summary.experiment and summary.experiment.name %}{{ summary.experiment.name }}{% else %}Household consumption-pattern experiment{% endif %}</h2>
+    <p>Compare a consumption-pattern model with a simple baseline using a documented local dataset.</p>
+  </div>
+  <div class="experiment-status">
+    <p class="eyebrow">EXPERIMENT STATUS</p>
+    {% if summary and summary.model %}
+      <span class="experiment-status-badge experiment-status-available">Saved results available</span>
+    {% elif summary %}
+      <span class="experiment-status-badge experiment-status-unavailable">Summary saved · model details unavailable</span>
+    {% else %}
+      <span class="experiment-status-badge experiment-status-not-run">Not run · dataset required</span>
+    {% endif %}
+    {% if summary and summary.experiment and summary.experiment.run_at_utc %}<p class="small muted mt-2 mb-0">Run at {{ summary.experiment.run_at_utc }}</p>{% endif %}
+  </div>
+</section>
+
+{% if summary %}
+  {% if summary.model %}
+  <div class="row g-3 mb-4" aria-label="Saved experiment summary">
+    <div class="col-md-4"><div class="metric-card"><span>Model flags</span><strong>{{ summary.anomaly_summary.model_anomalies if summary.anomaly_summary else "Not recorded" }}</strong><small class="muted">Of {{ summary.anomaly_summary.rows if summary.anomaly_summary else "Not recorded" }} prepared rows{% if summary.anomaly_summary and summary.anomaly_summary.model_anomaly_rate_percent is defined %} · {{ summary.anomaly_summary.model_anomaly_rate_percent }}%{% endif %}</small></div></div>
+    <div class="col-md-4"><div class="metric-card"><span>Dataset rows</span><strong>{{ summary.dataset.prepared_rows if summary.dataset and summary.dataset.prepared_rows is defined else "Not recorded" }}</strong><small class="muted">Prepared input records</small></div></div>
+    <div class="col-md-4"><div class="metric-card"><span>Evaluation status</span><strong>{% if summary.metrics and summary.dataset and summary.dataset.label_column %}Labeled evaluation{% else %}Not evaluated{% endif %}</strong><small class="muted">Metrics require genuine labels and held-out results</small></div></div>
+  </div>
+  {% endif %}
+
+  <section class="surface-card mb-4">
+    <h2>Dataset and run details</h2>
+    <dl class="summary-list">
+      <dt>Dataset file</dt><dd>{{ summary.dataset.path if summary.dataset and summary.dataset.path else "Not recorded" }}</dd>
+      <dt>Dataset source</dt><dd>{{ summary.provenance.dataset_source if summary.provenance and summary.provenance.dataset_source else "Not recorded" }}</dd>
+      <dt>Reuse / license terms</dt><dd>{{ summary.provenance.reuse_terms if summary.provenance and summary.provenance.reuse_terms else "Not recorded" }}</dd>
+      <dt>Consumption column</dt><dd>{{ summary.dataset.consumption_column if summary.dataset and summary.dataset.consumption_column else "Not recorded" }}</dd>
+      <dt>Timestamp column</dt><dd>{{ summary.dataset.timestamp_column if summary.dataset and summary.dataset.timestamp_column else "Not provided" }}</dd>
+      <dt>Ground-truth label column</dt><dd>{{ summary.dataset.label_column if summary.dataset and summary.dataset.label_column else "Not provided" }}</dd>
+      <dt>Input columns</dt><dd>{{ summary.dataset.columns|join(", ") if summary.dataset and summary.dataset.columns else "Not recorded" }}</dd>
+      <dt>Time range</dt><dd>{{ summary.dataset.time_range|join(" to ") if summary.dataset and summary.dataset.time_range else "Not recorded" }}</dd>
+      <dt>Prepared features</dt><dd>{{ summary.dataset.features|join(", ") if summary.dataset and summary.dataset.features else (summary.model.parameters.features|join(", ") if summary.model and summary.model.parameters and summary.model.parameters.features else "Not recorded") }}</dd>
+      <dt>Rolling window</dt><dd>{{ summary.dataset.window_rows if summary.dataset and summary.dataset.window_rows is defined else (summary.preprocessing.feature_window if summary.preprocessing and summary.preprocessing.feature_window is defined else "Not recorded") }} rows</dd>
+      <dt>Source rows</dt><dd>{{ summary.dataset.source_rows if summary.dataset and summary.dataset.source_rows is defined else "Not recorded" }}</dd>
+      <dt>Prepared rows</dt><dd>{{ summary.dataset.prepared_rows if summary.dataset and summary.dataset.prepared_rows is defined else "Not recorded" }}</dd>
+    </dl>
+  </section>
+
+  {% if summary.model %}
+  <section class="surface-card mb-4">
+    <h2>Model information</h2>
+    <dl class="summary-list">
+      <dt>Model</dt><dd>{{ summary.model.name or "Not recorded" }}</dd>
+      <dt>Configuration</dt><dd>{{ summary.model.parameters if summary.model.parameters else "Not recorded" }}</dd>
+      <dt>Training rows</dt><dd>{{ summary.preprocessing.train_rows if summary.preprocessing and summary.preprocessing.train_rows is defined else (summary.model.parameters.training_rows if summary.model.parameters and summary.model.parameters.training_rows is defined else "Not recorded") }}</dd>
+      <dt>Held-out rows</dt><dd>{{ summary.preprocessing.test_rows if summary.preprocessing and summary.preprocessing.test_rows is defined and summary.preprocessing.test_rows is not none else "Not evaluated" }}</dd>
+      <dt>Evaluation split</dt><dd>{{ summary.preprocessing.evaluation_split if summary.preprocessing and summary.preprocessing.evaluation_split else "No labeled hold-out split recorded." }}</dd>
+      {% if summary.baseline %}
+      <dt>Baseline</dt><dd>{{ summary.baseline.name or "Not recorded" }}</dd>
+      <dt>Baseline definition</dt><dd>{{ summary.baseline.summary.definition if summary.baseline.summary and summary.baseline.summary.definition else "Not recorded" }}</dd>
+      <dt>Baseline flags</dt><dd>{{ summary.anomaly_summary.baseline_anomalies if summary.anomaly_summary else "Not recorded" }}{% if summary.anomaly_summary and summary.anomaly_summary.baseline_anomaly_rate_percent is defined %} ({{ summary.anomaly_summary.baseline_anomaly_rate_percent }}%){% endif %}</dd>
+      {% endif %}
+    </dl>
+    {% if summary.output_files and "anomaly_results.csv" in summary.output_files %}<p class="mt-3 mb-0"><a href="{{ url_for('ml_result_file', filename='anomaly_results.csv') }}">Download saved experiment rows (CSV)</a></p>{% endif %}
+  </section>
+  {% endif %}
+
+  {% if summary.metrics and summary.dataset and summary.dataset.label_column %}
+  <section class="surface-card mb-4">
+    <h2>Evaluation metrics</h2>
+    <p class="experiment-note">These are calculated only against the recorded ground-truth labels in the held-out rows. They do not measure whether a bill is correct.</p>
+    <div class="row g-4">
+      {% for model_name, model_label in [("isolation_forest", "Isolation Forest"), ("baseline", "Rolling threshold baseline")] %}
+        {% set evaluation = summary.metrics.get(model_name) %}
+        {% if evaluation %}
+        <div class="col-lg-6">
+          <h3>{{ model_label }}</h3>
+          <dl class="summary-list">
+            <dt>Precision</dt><dd>{{ evaluation.precision }}</dd>
+            <dt>Recall</dt><dd>{{ evaluation.recall }}</dd>
+            <dt>F1-score</dt><dd>{{ evaluation.f1 }}</dd>
+          </dl>
+          {% if evaluation.confusion_matrix %}
+          <h4 class="mt-3">Confusion matrix</h4>
+          <div class="table-responsive"><table class="table table-sm">
+            <caption>Rows are actual labels; columns are predicted labels.</caption>
+            <thead><tr><th scope="col">Actual / predicted</th><th scope="col">Normal</th><th scope="col">Anomaly</th></tr></thead>
+            <tbody><tr><th scope="row">Normal</th><td>{{ evaluation.confusion_matrix[0][0] }}</td><td>{{ evaluation.confusion_matrix[0][1] }}</td></tr>
+            <tr><th scope="row">Anomaly</th><td>{{ evaluation.confusion_matrix[1][0] }}</td><td>{{ evaluation.confusion_matrix[1][1] }}</td></tr></tbody>
+          </table></div>
+          {% endif %}
+        </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+  </section>
+  {% elif summary.model %}
+  <section class="surface-card mb-4">
+    <h2>Evaluation status</h2>
+    <p class="mb-0">No genuine ground-truth labels and held-out evaluation results are recorded. Accuracy, precision, recall, and F1-score are not reported.</p>
+  </section>
+  {% endif %}
+
+  {% if summary.model and plot_exists %}
+  <section class="surface-card mb-4">
+    <h2>Saved experiment visualization</h2>
+    <img class="img-fluid result-plot" src="{{ url_for('ml_result_file', filename='anomaly_plot.png') }}" alt="Saved consumption series and model flags from this experiment">
+  </section>
+  {% endif %}
+{% else %}
+  <section class="surface-card experiment-empty-state mb-4">
+    <div class="experiment-empty-heading">
+      <span class="review-section-number" aria-hidden="true">!</span>
+      <div>
+        <p class="eyebrow">NO SAVED EXPERIMENT</p>
+        <h2>Experiment not run</h2>
+      </div>
+    </div>
+    <p>No saved results were found. {% if dataset_files %}A local CSV is present, but it has not been validated or run.{% else %}<strong>A documented local CSV dataset is required.</strong>{% endif %}</p>
+    {% if dataset_files %}
+    <p>Candidate file(s) in <code>data/rewdp_sample/</code> (not automatically loaded):</p>
+    <ul class="mb-2">{% for filename in dataset_files %}<li><code>{{ filename }}</code></li>{% endfor %}</ul>
+    {% else %}
+    <p>There is no local CSV dataset in <code>data/rewdp_sample/</code>. No model has been trained and no results or performance metrics are available.</p>
+    <p class="mb-0">No real-dataset experiment has been run for this project.</p>
+    {% endif %}
+  </section>
+{% endif %}
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <section class="surface-card h-100">
+      <h2>Dataset requirements</h2>
+      <ul class="mb-0">
+        <li>A local CSV with a numeric household-consumption column and documented units.</li>
+        <li>Timestamp data is optional; when present, its format and chronology must be inspected.</li>
+        <li>Ground-truth anomaly labels are optional, but genuine labels are required for precision, recall, F1-score, or a confusion matrix.</li>
+        <li>Record the dataset source and verified license or reuse terms before using or sharing it.</li>
+      </ul>
+    </section>
+  </div>
+  <div class="col-lg-6">
+    <section class="surface-card h-100">
+      <h2>Planned workflow</h2>
+      <ol class="experiment-workflow">
+        <li>Verify the source and permitted reuse terms; do not assume that “open-source” means redistribution is allowed.</li>
+        <li>Inspect the actual columns, units, timestamps, missing rows, and labels.</li>
+        <li>Run the documented local experiment with the correct consumption column and provenance details.</li>
+        <li>Interpret anomaly flags as prompts for investigation, not proof of an error or misconduct.</li>
+      </ol>
+      <p class="experiment-note mt-3 mb-0">Command: <code>python -m modules.ml.run_experiment --dataset &lt;local.csv&gt;</code></p>
+    </section>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <section class="surface-card h-100">
+      <h2>Dataset source and licensing</h2>
+      {% if summary and summary.provenance %}
+      <dl class="summary-list">
+        <dt>Recorded source</dt><dd>{{ summary.provenance.dataset_source or "Not supplied" }}</dd>
+        <dt>Recorded reuse terms</dt><dd>{{ summary.provenance.reuse_terms or "Not supplied" }}</dd>
+      </dl>
+      {% endif %}
+      {% if not summary %}<p>No dataset source or reuse terms have been recorded for a real experiment in this project.</p>{% endif %}
+      <p>The <a href="https://lei.lums.edu.pk/datasets/residential-energy-and-weather-data-pakistan.html" target="_blank" rel="noopener noreferrer">REWD-P source page</a> describes residential consumption and weather data; this project’s source check did not establish its exact license or redistribution terms. Verify the terms for whichever dataset is actually used before sharing data or results.</p>
+      <p class="mb-0">REWD-P is not bill-image data or OCR ground truth.</p>
+    </section>
+  </div>
+  <div class="col-lg-6">
+    <section class="surface-card h-100">
+      <h2>Limitations and responsible use</h2>
+      {% if summary and summary.limitations %}
+      <ul>{% for limitation in summary.limitations %}<li>{{ limitation }}</li>{% endfor %}</ul>
+      {% endif %}
+      <p class="mb-0">An anomaly means a pattern differs from the selected dataset and model. It does not prove overbilling, a faulty bill, theft, or meter tampering. Results depend on data quality and do not establish household-specific accuracy.</p>
+    </section>
+  </div>
+</div>
+{% endblock %}
