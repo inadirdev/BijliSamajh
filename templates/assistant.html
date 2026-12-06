@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Bijli Dost AI{% endblock %}
+{% block content %}
+<div class="page-intro"><p class="eyebrow">LOCAL EXPLANATION HELPER</p><h1>Ask Bijli Dost AI</h1><p>Get help understanding bill terms, the extraction review, your verified records, and application features. This is a local rule-based helper, not a connected LLM or utility service.</p></div>
+<section class="surface-card assistant-card">
+  <div class="assistant-disclosure"><strong>Privacy:</strong> Questions are processed locally and are not sent to an external AI service.</div>
+  {% if answer %}
+  <div class="assistant-answer mt-4" aria-live="polite"><span class="assistant-avatar" aria-hidden="true">B</span><div><strong>Your record-based answer</strong><p class="mb-0 mt-2">{{ answer }}</p></div></div>
+  {% endif %}
+  <form method="post" class="mt-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token_value }}">
+    <label class="form-label" for="question">Your question</label>
+    <textarea class="form-control" id="question" name="question" rows="3" maxlength="1000" placeholder="For example: How many units did I use per day?" required>{{ question }}</textarea>
+    <div class="form-text">Ask about units, daily use, bill amount, comparisons, meter tracking or current alerts.</div>
+    <button class="btn btn-primary mt-3" type="submit">Ask about my records</button>
+  </form>
+</section>
+{% endblock %}

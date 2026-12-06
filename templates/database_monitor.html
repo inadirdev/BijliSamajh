@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Database Monitor{% endblock %}
+{% block content %}
+<div class="page-intro"><p class="eyebrow">READ-ONLY OPERATIONS</p><h1>Database Monitor</h1><p>Connection, schema, and account-scoped record information. This page does not edit or delete database records.</p></div>
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3"><article class="metric-card"><span>Database engine</span><strong>{{ report.engine }}</strong><div class="muted">{{ report.database_name }}</div></article></div>
+  <div class="col-sm-6 col-xl-3"><article class="metric-card"><span>Connection</span><strong class="database-status">{{ report.connection_status }}</strong><div class="muted">Last check: {{ report.last_successful_check }}</div></article></div>
+  <div class="col-sm-6 col-xl-3"><article class="metric-card"><span>Database tables</span><strong>{{ report.table_count }}</strong><div class="muted">Latest activity: {{ report.latest_activity or "No recorded activity" }}</div></article></div>
+  <div class="col-sm-6 col-xl-3"><article class="metric-card"><span>Database size</span><strong>{% if report.database_size_bytes is not none %}{{ report.database_size_bytes|filesizeformat }}{% else %}Unavailable{% endif %}</strong><div class="muted">File size where supported</div></article></div>
+</div>
+<section class="surface-card mb-4">
+  <div class="section-heading"><h2>Record summary</h2><span class="muted">Counts include all accounts; alerts are generated for your account only and are not persisted.</span></div>
+  <div class="row g-3">
+    <div class="col-6 col-lg"><div class="metric-card"><span>Verified bills</span><strong>{{ report.counts.verified_bills }}</strong></div></div>
+    <div class="col-6 col-lg"><div class="metric-card"><span>Unverified bills</span><strong>{{ report.counts.unverified_bills }}</strong></div></div>
+    <div class="col-6 col-lg"><div class="metric-card"><span>Meter readings</span><strong>{{ report.counts.meter_readings }}</strong></div></div>
+    <div class="col-6 col-lg"><div class="metric-card"><span>Current alerts</span><strong>{{ report.counts.alerts }}</strong></div></div>
+    <div class="col-6 col-lg"><div class="metric-card"><span>Registered users</span><strong>{{ report.counts.registered_users }}</strong></div></div>
+  </div>
+</section>
+<section class="surface-card mb-4">
+  <h2>Database location and recent activity</h2>
+  <dl class="summary-list">
+    <dt>Location</dt><dd><code>{{ report.database_location }}</code></dd>
+    <dt>Most recent record activity</dt><dd>{{ report.latest_activity or "No record timestamps available" }}</dd>
+    <dt>Previous successful check</dt><dd>{{ report.previous_successful_check or "No previous check in this process" }}</dd>
+  </dl>
+</section>
+<section class="surface-card mb-4">
+  <div class="section-heading"><h2>Tables and relationships</h2><span class="muted">Sensitive values are never displayed.</span></div>
+  <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Table</th><th>Records</th><th>Columns</th><th>Relationships</th><th>Explore</th></tr></thead><tbody>
+    {% for table in report.tables %}
+    <tr>
+      <td><strong>{{ table.name }}</strong></td><td>{{ table.count }}</td>
+      <td>{% for column in table.columns %}<span class="badge text-bg-light me-1 mb-1">{{ column.name }} · {{ column.type }}{% if column.primary_key %} · PK{% endif %}{% if column.sensitive %} · values hidden{% endif %}</span>{% endfor %}</td>
+      <td class="table-relationship">{% if table.relationships %}{% for relation in table.relationships %}<div>{{ relation.from }} → {{ relation.table }}.{{ relation.to }}</div>{% endfor %}{% else %}None declared{% endif %}</td>
+      <td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('database_monitor', table=table.name) }}">Inspect</a></td>
+    </tr>
+    {% endfor %}
+  </tbody></table></div>
+</section>
+<section class="surface-card">
+  <div class="section-heading"><h2>Read-only table explorer</h2><span class="muted">Personal records are limited to your signed-in account.</span></div>
+  <form class="row g-2 align-items-end table-explorer-search mb-3" method="get" action="{{ url_for('database_monitor') }}">
+    <div class="col-12 col-md-5"><label class="form-label" for="table">Table</label><select class="form-select" id="table" name="table"><option value="">Choose a table</option>{% for table in report.tables %}<option value="{{ table.name }}"{% if report.selected_table and report.selected_table.name == table.name %} selected{% endif %}>{{ table.name }}</option>{% endfor %}</select></div>
+    <div class="col-12 col-md-5"><label class="form-label" for="search">Search records</label><input class="form-control" id="search" name="search" maxlength="100" value="{{ search }}" placeholder="Search safe visible fields"></div>
+    <div class="col-12 col-md-2"><button class="btn btn-primary w-100" type="submit">Search</button></div>
+  </form>
+  {% if report.selected_table %}
+    {% if report.selected_table.message %}<p class="notice-box">{{ report.selected_table.message }}</p>
+    {% elif report.selected_table.records %}
+      <p class="muted">{{ report.selected_table.record_count }} matching records · page {{ report.selected_table.page }} of {{ report.selected_table.pages }}.</p>
+      <div class="table-responsive"><table class="table"><thead><tr>{% for column in report.selected_table.columns %}<th>{{ column|replace('_', ' ')|title }}</th>{% endfor %}</tr></thead><tbody>
+        {% for record in report.selected_table.records %}<tr>{% for column in report.selected_table.columns %}<td>{{ record[column] }}</td>{% endfor %}</tr>{% endfor %}
+      </tbody></table></div>
+      <div class="d-flex justify-content-between">
+        {% if report.selected_table.page > 1 %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('database_monitor', table=report.selected_table.name, search=search, page=report.selected_table.page - 1) }}">Previous</a>{% else %}<span></span>{% endif %}
+        {% if report.selected_table.page < report.selected_table.pages %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('database_monitor', table=report.selected_table.name, search=search, page=report.selected_table.page + 1) }}">Next</a>{% endif %}
+      </div>
+    {% else %}<p class="empty-state small-empty">No matching records are visible in this account-scoped view.</p>{% endif %}
+  {% else %}<p class="empty-state small-empty">Select a table above to inspect its available records.</p>{% endif %}
+</section>
+{% endblock %}

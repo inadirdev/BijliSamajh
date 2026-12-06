@@ -1,1 +1,239 @@
-<!-- Owner: Noman Akhtar. Purpose: editable review form and Confirm button -->
+{% extends "base.html" %}
+{% macro field_status(field) %}
+  {% set row = review_fields_by_name[field] %}
+  <div class="review-input-status">
+    <span class="review-category-badge review-category-{{ row.category }}">{{ row.category_label }}</span>
+    {% if row.category == "missing" %}
+      <small>Not detected in the source bill. Enter it only if shown.</small>
+    {% elif row.category == "uncertain" %}
+      <small>Uncertain extraction. Do not infer this value.</small>
+    {% elif row.category == "user_confirmed" %}
+      <small>This saved value was explicitly confirmed.</small>
+    {% else %}
+      <small>Extracted suggestion. Check it against the original bill.</small>
+    {% endif %}
+  </div>
+{% endmacro %}
+{% block title %}Bill Review{% endblock %}
+{% block content %}
+<div class="page-intro review-page-intro">
+  <p class="eyebrow">BILL PROCESSING</p>
+  <h1>Bill Review</h1>
+  <p>Check extracted suggestions against the original bill. Add missing details only when they are visible, then confirm before saving.</p>
+</div>
+
+<section class="review-verification-card mb-4" aria-label="Verification status">
+  <div>
+    <p class="eyebrow">VERIFICATION STATUS</p>
+    <h2>{% if bill.verified %}User-confirmed{% else %}Not verified{% endif %}</h2>
+    <p class="mb-0">{% if bill.verified %}This record was explicitly confirmed by the user.{% else %}Extracted information is not user-confirmed until the confirmation box is checked and the bill is saved.{% endif %}</p>
+  </div>
+  <span class="review-status-badge{% if bill.verified %} review-category-user_confirmed{% endif %}">{% if bill.verified %}Confirmed{% else %}Requires review{% endif %}</span>
+</section>
+
+<section class="review-summary-grid mb-4" aria-label="Bill field classification counts">
+  {% for category, label, description in [
+    ("extracted", "Extracted fields", "Detected suggestions to check"),
+    ("uncertain", "Uncertain fields", "Evidence is inconclusive"),
+    ("missing", "Missing fields", "No value detected"),
+    ("user_confirmed", "User-confirmed fields", "Explicitly confirmed saved values")
+  ] %}
+  <article class="review-count-card review-count-{{ category }}" data-category="{{ category }}" data-field-count="{{ field_counts[category] }}">
+    <span>{{ label }}</span>
+    <strong>{{ field_counts[category] }}</strong>
+    <small>{{ description }}</small>
+  </article>
+  {% endfor %}
+</section>
+<p class="review-count-note">Counts classify each bill field once, using the bill record and extraction evidence. Values entered here are not user-confirmed until saved.</p>
+
+{% if extraction.errors %}
+<div class="alert alert-warning" role="status">{% for error in extraction.errors %}<div>{{ error }}</div>{% endfor %}</div>
+{% endif %}
+
+{% set payable = review_fields_by_name["payable_amount"] %}
+<section class="review-payable-card mb-4" aria-label="Payable amount summary">
+  <div>
+    <p class="eyebrow">PAYABLE AMOUNT</p>
+    <h2>
+      {% if payable.value is not none %}
+        Rs. {{ "%.2f"|format(payable.value) }}
+      {% elif payable.category == "uncertain" %}
+        <span class="review-value-badge review-value-uncertain">Not determined</span>
+      {% else %}
+        <span class="review-value-badge review-value-missing">Not detected</span>
+      {% endif %}
+    </h2>
+    <p class="mb-0">{% if payable.category == "extracted" %}Extracted suggestion; confirm it against the bill.{% elif payable.category == "user_confirmed" %}User-confirmed value.{% else %}Enter this amount only if it is printed on the bill.{% endif %}</p>
+  </div>
+  <span class="review-category-badge review-category-{{ payable.category }}">{{ payable.category_label }}</span>
+</section>
+
+<form method="post" action="{{ url_for('confirm_bill') }}" class="review-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token_value }}">
+  <section class="surface-card review-section-card mb-4">
+    <header class="review-section-heading">
+      <div><p class="eyebrow">BILL PERIOD</p><h2>Dates and billing period</h2></div>
+      <span class="review-section-number">01</span>
+    </header>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <div class="review-input-card">
+          <label class="form-label" for="billing_month">Billing month</label>
+          <input class="form-control" id="billing_month" name="billing_month" type="month" value="{{ review_values.get('billing_month') or '' }}">
+          {{ field_status("billing_month") }}
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="review-input-card">
+          <label class="form-label" for="reading_date">Reading date</label>
+          <input class="form-control" id="reading_date" name="reading_date" type="date" value="{{ review_values.get('reading_date') or '' }}">
+          {{ field_status("reading_date") }}
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="review-input-card">
+          <label class="form-label" for="due_date">Due date</label>
+          <input class="form-control" id="due_date" name="due_date" type="date" value="{{ review_values.get('due_date') or '' }}">
+          {{ field_status("due_date") }}
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="review-input-card">
+          <label class="form-label" for="billing_days">Billing days</label>
+          <input class="form-control" id="billing_days" name="billing_days" type="number" min="1" step="1" value="{{ review_values.get('billing_days') if review_values.get('billing_days') is not none else '' }}">
+          {{ field_status("billing_days") }}
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="review-input-card">
+          <label class="form-label" for="billing_start">Billing period start</label>
+          <input class="form-control" id="billing_start" name="billing_start" type="date" value="{{ review_values.get('billing_start') or '' }}">
+          {{ field_status("billing_start") }}
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="review-input-card">
+          <label class="form-label" for="billing_end">Billing period end</label>
+          <input class="form-control" id="billing_end" name="billing_end" type="date" value="{{ review_values.get('billing_end') or '' }}">
+          {{ field_status("billing_end") }}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="surface-card review-section-card mb-4">
+    <header class="review-section-heading">
+      <div><p class="eyebrow">USAGE AND METER</p><h2>Meter readings and usage</h2></div>
+      <span class="review-section-number">02</span>
+    </header>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <div class="review-input-card">
+          <label class="form-label" for="previous_reading">Previous meter reading</label>
+          <input class="form-control" id="previous_reading" name="previous_reading" type="number" min="0" step="any" value="{{ review_values.get('previous_reading') if review_values.get('previous_reading') is not none else '' }}">
+          {{ field_status("previous_reading") }}
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="review-input-card">
+          <label class="form-label" for="current_reading">Current meter reading</label>
+          <input class="form-control" id="current_reading" name="current_reading" type="number" min="0" step="any" value="{{ review_values.get('current_reading') if review_values.get('current_reading') is not none else '' }}">
+          {{ field_status("current_reading") }}
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="review-input-card">
+          <label class="form-label" for="reported_units">Reported units</label>
+          <input class="form-control" id="reported_units" name="reported_units" type="number" min="0" step="any" value="{{ review_values.get('reported_units') if review_values.get('reported_units') is not none else '' }}">
+          {{ field_status("reported_units") }}
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="review-input-card">
+          <label class="form-label" for="payable_amount">Payable amount (Rs.)</label>
+          <input class="form-control" id="payable_amount" name="payable_amount" type="number" min="0" step="0.01" value="{{ review_values.get('payable_amount') if review_values.get('payable_amount') is not none else '' }}">
+          {{ field_status("payable_amount") }}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="surface-card review-section-card mb-4">
+    <header class="review-section-heading">
+      <div><p class="eyebrow">BILL IDENTIFICATION</p><h2>Tariff and bill identification</h2></div>
+      <span class="review-section-number">03</span>
+    </header>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <div class="review-input-card">
+          <label class="form-label" for="tariff_label">Tariff label <span class="optional">optional</span></label>
+          <input class="form-control" id="tariff_label" name="tariff_label" type="text" maxlength="80" value="{{ review_values.get('tariff_label') or '' }}">
+          {{ field_status("tariff_label") }}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  {% set confidence_note = extraction.extraction_metadata.confidence_note or "Confidence labels are rule-based indicators, not calibrated OCR accuracy." %}
+  <section class="surface-card review-evidence-card mb-4">
+    <header class="review-section-heading">
+      <div><p class="eyebrow">FIELD-BY-FIELD REVIEW</p><h2>Extraction evidence</h2></div>
+      <span class="review-section-number">04</span>
+    </header>
+    <p class="review-confidence-note">{{ confidence_note }}</p>
+    <div class="table-responsive">
+      <table class="table review-evidence-table align-middle mb-0">
+        <thead><tr><th scope="col">Field</th><th scope="col">Extracted value</th><th scope="col">Classification</th><th scope="col">Confidence</th><th scope="col">Extraction explanation</th><th scope="col">Confirmation</th></tr></thead>
+        <tbody>
+          {% for row in review_field_rows %}
+          <tr data-field="{{ row.field }}" data-category="{{ row.category }}">
+            <th scope="row">{{ row.label }}</th>
+            <td>
+              {% if row.value is not none %}
+                {% if row.field == "payable_amount" %}Rs. {{ "%.2f"|format(row.value) }}{% else %}{{ row.value }}{% endif %}
+              {% elif row.category == "uncertain" %}
+                <span class="review-value-badge review-value-uncertain">Not determined</span>
+              {% else %}
+                <span class="review-value-badge review-value-missing">Not detected</span>
+              {% endif %}
+            </td>
+            <td><span class="review-category-badge review-category-{{ row.category }}">{{ row.category_label }}</span></td>
+            <td><span class="review-confidence-label">{{ row.confidence }}</span></td>
+            <td>{{ row.reason }}</td>
+            <td>{% if row.requires_confirmation %}<span class="review-confirmation-required">Required before saving</span>{% else %}<span class="review-confirmation-complete">Confirmed</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <details class="review-technical-details mb-4">
+    <summary>Technical extraction details</summary>
+    <dl class="review-technical-list">
+      <dt>Internal layout identifier</dt><dd><code>{{ bill.provider_format or "Not recorded" }}</code></dd>
+      <dt>Extraction method</dt><dd>{{ extraction.extraction_metadata.method|replace("_", " ")|title }}</dd>
+    </dl>
+    {% if extraction.extraction_metadata.notes %}
+    <ul class="mb-0">{% for note in extraction.extraction_metadata.notes %}<li>{{ note }}</li>{% endfor %}</ul>
+    {% else %}
+    <p class="mb-0">No additional extraction notes were recorded.</p>
+    {% endif %}
+  </details>
+
+  <section class="review-confirmation-card">
+    <header class="review-section-heading">
+      <div><p class="eyebrow">FINAL CHECK</p><h2>Confirm and save</h2></div>
+      <span class="review-section-number">05</span>
+    </header>
+    <p>Compare every entered value with the bill. Blank values remain unavailable; uncertain meter registers must not be inferred or combined.</p>
+    <div class="form-check review-confirmation-check">
+      <input class="form-check-input" id="confirm_review" name="confirm_review" type="checkbox" value="yes" required>
+      <label class="form-check-label" for="confirm_review">I checked these values against the bill and confirm this record.</label>
+    </div>
+    <p class="form-text mt-2 mb-0">Confirmation records your review; it is not an official utility verification.</p>
+    <button class="btn btn-primary mt-3" type="submit">Confirm and save bill</button>
+  </section>
+</form>
+{% endblock %}

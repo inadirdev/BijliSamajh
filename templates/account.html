@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Account settings{% endblock %}
+{% block content %}
+<div class="page-intro"><p class="eyebrow">PROFILE AND PREFERENCES</p><h1>Account settings</h1><p>Update your local profile, unit target and in-app alert preferences.</p></div>
+<div class="row g-4">
+  <div class="col-lg-7">
+    <section class="surface-card">
+      <h2>Profile and preferences</h2>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token_value }}">
+        <div class="mb-3"><label class="form-label" for="full_name">Full name</label><input class="form-control" id="full_name" name="full_name" value="{{ g.current_user.full_name }}" maxlength="100" required></div>
+        <div class="mb-3"><label class="form-label" for="email">Email address</label><input class="form-control" id="email" name="email" type="email" value="{{ g.current_user.email }}" required></div>
+        <hr>
+        <h3 class="h6">Consumption preferences</h3>
+        <div class="row g-3">
+          <div class="col-md-6"><label class="form-label" for="target_units">Optional unit target</label><input class="form-control" id="target_units" name="target_units" type="number" min="0" step="any" value="{{ settings.get('target_units', '') }}"></div>
+          <div class="col-md-6"><label class="form-label" for="cycle_end_date">Billing-cycle end date</label><input class="form-control" id="cycle_end_date" name="cycle_end_date" type="date" value="{{ settings.get('cycle_end_date', '') }}"></div>
+        </div>
+        <hr>
+        <h3 class="h6">In-app alert preferences</h3>
+        {% for key, label in [('notify_bill_alerts', 'Bill comparison warnings'), ('notify_meter_alerts', 'Meter and target warnings'), ('notify_missing_fields', 'Missing bill fields')] %}
+        <div class="form-check mb-2"><input class="form-check-input" id="{{ key }}" name="{{ key }}" type="checkbox" value="1"{% if settings.get(key, '1') == '1' %} checked{% endif %}><label class="form-check-label" for="{{ key }}">{{ label }}</label></div>
+        {% endfor %}
+        <button class="btn btn-primary mt-3" type="submit">Save settings</button>
+      </form>
+    </section>
+  </div>
+  <div class="col-lg-5">
+    <section class="surface-card">
+      <h2>Change password</h2>
+      <form method="post" action="{{ url_for('change_password') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token_value }}">
+        <div class="mb-3"><label class="form-label" for="current_password">Current password</label><input class="form-control" id="current_password" name="current_password" type="password" autocomplete="current-password" required></div>
+        <div class="mb-3"><label class="form-label" for="new_password">New password</label><input class="form-control" id="new_password" name="new_password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></div>
+        <div class="mb-3"><label class="form-label" for="password_confirmation">Confirm new password</label><input class="form-control" id="password_confirmation" name="password_confirmation" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></div>
+        <button class="btn btn-outline-primary" type="submit">Change password</button>
+      </form>
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -1,1 +1,46 @@
-<!-- Owner: Noman Akhtar. Purpose: dashboard -->
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block head %}<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>{% endblock %}
+{% block content %}
+<section class="hero-panel">
+  <div><p class="eyebrow">HOUSEHOLD ENERGY OVERVIEW</p><h1>Your electricity, made easier to understand.</h1><p class="hero-copy">Review your bills, compare personal usage and track meter readings during a billing cycle.</p></div>
+  <a class="btn btn-light btn-lg" href="{{ url_for('upload') }}">＋ Upload new bill</a>
+</section>
+
+{% if latest %}
+<div class="section-heading"><div><p class="eyebrow">LATEST VERIFIED BILL</p><h2>Bill overview</h2></div><a href="{{ url_for('bill_analysis', bill_id=latest.id) }}" class="text-link">View explanation →</a></div>
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3"><div class="metric-card"><span>Verified bills</span><strong>{{ bills|length }}</strong><small class="muted">Saved to this local profile</small></div></div>
+  <div class="col-6 col-lg-3"><div class="metric-card"><span>Units consumed</span><strong>{{ latest.reported_units if latest.reported_units is not none else "—" }} <small>units</small></strong><small class="muted">{{ latest.billing_days or "—" }} billing days</small></div></div>
+  <div class="col-6 col-lg-3"><div class="metric-card"><span>Average daily use</span><strong>{{ analysis.units_per_day if analysis and analysis.units_per_day is not none else "—" }} <small>units/day</small></strong><small class="muted">Normalized by billing days</small></div></div>
+  <div class="col-6 col-lg-3"><div class="metric-card"><span>Payable amount</span><strong>{% if latest.payable_amount is not none %}Rs. {{ "%.2f"|format(latest.payable_amount) }}{% else %}—{% endif %}</strong><small class="muted">Charges may change independently of usage</small></div></div>
+</div>
+{% else %}
+<section class="empty-state mb-4"><div class="empty-icon">↗</div><h2>Start with your first bill</h2><p>Your dashboard will show bill figures, personal comparisons and alerts after you upload and confirm a bill.</p><a class="btn btn-primary" href="{{ url_for('upload') }}">Upload a bill</a></section>
+{% endif %}
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-7"><section class="surface-card h-100"><div class="section-heading compact"><div><p class="eyebrow">PERSONAL HISTORY</p><h2>Units by billing period</h2></div><a class="text-link" href="{{ url_for('history') }}">All bills →</a></div>
+    {% if bills %}<div class="chart-wrap"><canvas id="usage-chart" aria-label="Chart of units consumed per bill" role="img"></canvas></div><noscript><p class="muted">Enable JavaScript to view the chart; bill values remain available in history.</p></noscript>{% else %}<p class="muted py-4">Verified bill history will appear here. At least two records help make comparisons meaningful.</p>{% endif %}
+  </section></div>
+  <div class="col-lg-5"><section class="surface-card h-100"><div class="section-heading compact"><div><p class="eyebrow">IN-CYCLE MONITORING</p><h2>Meter tracker</h2></div><a class="text-link" href="{{ url_for('tracker') }}">Open tracker →</a></div>
+    {% if tracker %}<div class="tracker-summary"><div><span>Usage between readings</span><strong>{{ tracker.total_usage_so_far if tracker.total_usage_so_far is not none else "—" }} units</strong></div><div><span>Target remaining</span><strong>{{ tracker.remaining_target_units if tracker.remaining_target_units is not none else "No target" }}{% if tracker.remaining_target_units is not none %} units{% endif %}</strong></div><div><span>Daily allowance</span><strong>{{ tracker.suggested_daily_allowance if tracker.suggested_daily_allowance is not none else "—" }}{% if tracker.suggested_daily_allowance is not none %} units/day{% endif %}</strong></div></div>{% else %}<p class="muted py-3">Add at least two dated cumulative meter readings to see interval use and target progress.</p><a class="btn btn-outline-primary" href="{{ url_for('tracker') }}">Add readings</a>{% endif %}
+  </section></div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-8"><section class="surface-card h-100"><div class="section-heading compact"><div><p class="eyebrow">VERIFIED RECORDS</p><h2>Recent bills</h2></div><a class="text-link" href="{{ url_for('history') }}">View all →</a></div>
+    {% if bills %}<div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Billing period</th><th>Units</th><th>Amount</th><th></th></tr></thead><tbody>
+      {% for bill in bills|reverse %}{% if loop.index <= 5 %}<tr><td>{{ bill.billing_start or "—" }} – {{ bill.billing_end or "—" }}</td><td>{{ bill.reported_units if bill.reported_units is not none else "—" }}</td><td>{% if bill.payable_amount is not none %}Rs. {{ "%.2f"|format(bill.payable_amount) }}{% else %}—{% endif %}</td><td><a href="{{ url_for('bill_analysis', bill_id=bill.id) }}">Analyze</a></td></tr>{% endif %}{% endfor %}
+    </tbody></table></div>{% else %}<p class="muted">Your confirmed bill records will appear here.</p>{% endif %}
+  </section></div>
+  <div class="col-lg-4"><section class="surface-card h-100"><div class="section-heading compact"><div><p class="eyebrow">QUICK ACTIONS</p><h2>Continue</h2></div></div>
+    <div class="d-grid gap-2"><a class="btn btn-primary" href="{{ url_for('upload') }}">Upload new bill</a><a class="btn btn-outline-primary" href="{{ url_for('history') }}">View bill history</a><a class="btn btn-outline-primary" href="{{ url_for('tracker') }}">Open meter tracker</a><a class="btn btn-outline-primary" href="{{ url_for('ml_results') }}">View ML experiment</a></div>
+  </section></div>
+</div>
+<section class="surface-card mb-4"><div class="section-heading compact"><div><p class="eyebrow">EXPLAINABLE CHECKS</p><h2>Things to review</h2></div><a class="text-link" href="{{ url_for('alerts') }}">All alerts →</a></div>
+  {% if warnings %}<div class="alert-list">{% for item in warnings[:3] %}<article class="warning-card"><span class="warning-dot severity-{{ item.severity }}"></span><div><strong>{{ item.code.replace('_', ' ')|title }}</strong><p>{{ item.message }}</p><details><summary>Evidence</summary><code>{{ item.evidence }}</code></details></div></article>{% endfor %}</div>{% else %}<p class="muted">No current warnings. Checks are based on saved values and are prompts to review, not proof of an incorrect bill.</p>{% endif %}
+</section>
+<p class="muted">Provider-specific parsing supports the observed LESCO net-metering variant; other layouts use common-label extraction. Every value requires your review.</p>
+{% endblock %}
+{% block scripts %}{% if bills %}<script>window.billChartData = { labels: {{ chart_labels|tojson }}, values: {{ chart_units|tojson }} };</script><script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>{% endif %}{% endblock %}

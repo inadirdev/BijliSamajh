@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "artifact": "house1_experiment_02_random_forest.joblib",
+  "model_name": "Random Forest Regressor",
+  "target": "target_next_hour_kw",
+  "target_description": "Next-hour average electricity power consumption in kW",
+  "feature_names": [
+    "current_usage_kw",
+    "previous_hour_usage_kw",
+    "same_hour_previous_day_kw",
+    "rolling_mean_24h_kw",
+    "seasonal_lag_target_hour_kw",
+    "target_hour_sin",
+    "target_hour_cos",
+    "target_day_of_week_sin",
+    "target_day_of_week_cos",
+    "target_is_weekend",
+    "target_month"
+  ],
+  "training": {
+    "dataset": "data\\processed\\house1_hourly_forecasting.csv",
+    "dataset_rows": 4343,
+    "eligible_rows": 4320,
+    "fit_period_start": "2023-11-03 00:00:00",
+    "fit_period_end": "2024-04-30 23:00:00",
+    "fit_rows": 4320,
+    "fit_strategy": "Refit with every eligible row after the chronological holdout evaluation was completed.",
+    "random_state": 42,
+    "parameters": {
+      "n_estimators": 100,
+      "max_depth": 12,
+      "min_samples_leaf": 2,
+      "n_jobs": -1
+    }
+  },
+  "evaluation": {
+    "method": "Chronological 80/20 split; metrics calculated before final all-row refit.",
+    "train_rows": 3451,
+    "test_rows": 869,
+    "train_period_start": "2023-11-03 00:00:00",
+    "train_period_end": "2024-03-25 18:00:00",
+    "test_start": "2024-03-25 19:00:00",
+    "test_end": "2024-04-30 23:00:00",
+    "mae_kw": 0.08705970780126866,
+    "rmse_kw": 0.11967042429895446,
+    "r2": 0.148837108474274
+  },
+  "python_version": "3.12.1",
+  "scikit_learn_version": "1.9.1",
+  "joblib_version": "1.6.0"
+}
