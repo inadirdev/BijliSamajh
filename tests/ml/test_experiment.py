@@ -35,8 +35,8 @@ def test_invalid_missing_negative_duplicate_rows_are_counted_and_sorted():
     })
     prepared, metadata = prepare_dataset(frame)
     assert prepared.timestamp.tolist() == [
-        "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z", "2026-01-04T00:00:00Z",
-        "2026-01-06T00:00:00Z", "2026-01-07T00:00:00Z", "2026-01-08T00:00:00Z", "2026-01-09T00:00:00Z",
+        "2026-01-01T00:00:00", "2026-01-02T00:00:00", "2026-01-03T00:00:00", "2026-01-04T00:00:00",
+        "2026-01-06T00:00:00", "2026-01-07T00:00:00", "2026-01-08T00:00:00", "2026-01-09T00:00:00",
     ]
     assert metadata["dropped_invalid_or_negative_consumption_rows"] == 2
     assert metadata["dropped_invalid_timestamp_rows"] == 1
@@ -98,12 +98,13 @@ def test_mixed_timestamps_are_parsed_and_rows_are_sorted_without_losing_kilowatt
         sampling_interval="1 minute",
     )
     assert prepared.timestamp.tolist() == [
-        "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z", "2026-01-01T00:02:00Z",
-        "2026-01-01T00:04:00Z", "2026-01-01T00:10:00Z", "2026-01-01T00:11:00Z",
-        "2026-01-01T00:12:00Z", "2026-01-01T00:13:00Z", "2026-01-01T00:14:00Z",
+        "2026-01-01T00:00:00", "2026-01-01T00:01:00", "2026-01-01T00:02:00",
+        "2026-01-01T00:04:00", "2026-01-01T00:10:00", "2026-01-01T00:11:00",
+        "2026-01-01T00:12:00", "2026-01-01T00:13:00", "2026-01-01T00:14:00",
     ]
     assert prepared.consumption.tolist() == [1, 2, 3, 4, 10, 11, 12, 13, 14]
     assert metadata["unit"] == "kW"
+    assert metadata["timestamp_timezone"] == "timezone-naive; source timezone unspecified"
     assert metadata["timestamp_parse_failures"] == 0
     assert metadata["source_gaps"]["gap_count"] == 2
     assert metadata["source_gaps"]["substantial_gap_count"] == 1
@@ -112,6 +113,26 @@ def test_mixed_timestamps_are_parsed_and_rows_are_sorted_without_losing_kilowatt
     assert prepared.loc[3, "rolling_mean"] != prepared.loc[3, "rolling_mean"]
     assert prepared.loc[4, "rolling_mean"] != prepared.loc[4, "rolling_mean"]
     assert prepared.loc[6, "rolling_mean"] == pytest.approx(10.5)
+
+
+def test_four_day_one_minute_gap_has_correct_missing_interval_count():
+    frame = pd.DataFrame({
+        "datetime": [
+            "2024-06-27 23:58:00", "2024-06-27 23:59:00",
+            "2024-07-02 00:00:00", "2024-07-02 00:01:00",
+            "2024-07-02 00:02:00", "2024-07-02 00:03:00",
+        ],
+        "Usage (kW)": [1, 2, 3, 4, 5, 6],
+    })
+    _, metadata = prepare_dataset(
+        frame, consumption_column="Usage (kW)", timestamp_column="datetime",
+        sampling_interval="1 minute", unit="kW",
+    )
+    gap = metadata["source_gaps"]["gaps"][0]
+    assert gap["from"] == "2024-06-27T23:59:00"
+    assert gap["to"] == "2024-07-02T00:00:00"
+    assert gap["duration_seconds"] == 345660.0
+    assert gap["missing_intervals"] == 5760
 
 
 def test_timestamp_parse_failures_are_counted_and_excluded():

@@ -129,10 +129,15 @@ def prepare_dataset(
     invalid_reading = invalid_numeric | negative.fillna(False)
     source["__consumption"] = numeric
     timestamp_invalid = pd.Series(False, index=source.index)
+    timestamp_timezone = None
     if timestamp_column is not None:
-        parsed = pd.to_datetime(source[timestamp_column], format="mixed", errors="coerce", utc=True)
+        parsed = pd.to_datetime(source[timestamp_column], format="mixed", errors="coerce")
         timestamp_invalid = parsed.isna()
         source["__timestamp"] = parsed
+        timestamp_timezone = (
+            str(parsed.dt.tz) if parsed.dt.tz is not None
+            else "timezone-naive; source timezone unspecified"
+        )
     else:
         source["__timestamp"] = pd.NaT
 
@@ -206,7 +211,9 @@ def prepare_dataset(
         "segment_id": segments.astype(int),
     })
     if timestamp_column is not None:
-        prepared["timestamp"] = source["__timestamp"].dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        prepared["timestamp"] = source["__timestamp"].map(
+            lambda timestamp: timestamp.isoformat(timespec="seconds")
+        )
     else:
         prepared["timestamp"] = source["__source_row"].astype(str)
     if label_column is not None:
@@ -238,6 +245,7 @@ def prepare_dataset(
         "observed_median_interval_seconds": observed_interval,
         "cadence_assessment": cadence_note,
         "timestamp_parse_format": "mixed",
+        "timestamp_timezone": timestamp_timezone,
         "segment_boundary_policy": "start a new rolling segment whenever a timestamp interval exceeds the expected sampling interval",
         "substantial_gap_threshold_seconds": float(expected_interval.total_seconds() * 2) if expected_interval is not None else None,
         "time_range": [prepared["timestamp"].iloc[0], prepared["timestamp"].iloc[-1]] if timestamp_column and len(prepared) else None,

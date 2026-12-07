@@ -10,6 +10,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import matplotlib.dates as mdates
 
 from modules.ml.evaluate import evaluate_predictions
 from modules.ml.predict import predict_anomalies
@@ -33,6 +34,111 @@ def _baseline_flags(frame):
     threshold = prior_mean + BASELINE_STD_MULTIPLIER * prior_std
     flags = frame["consumption"] > threshold
     return threshold, flags
+
+
+def _save_anomaly_plot(prepared, predictions, unit, plot_path, has_timestamps):
+    if not has_timestamps:
+        figure, axis = plt.subplots(figsize=(11, 4.5))
+        x_values = np.arange(len(predictions))
+        model_flags = predictions["model_anomaly"].astype(bool).to_numpy()
+        axis.plot(x_values, predictions["consumption"], color="#147d61", linewidth=1.0, label="Consumption")
+        axis.scatter(x_values[model_flags], predictions.loc[model_flags, "consumption"], color="#d79423", marker="x", s=35, label="Isolation Forest flag")
+        axis.set(title="Consumption anomaly screening", xlabel="Evaluation row", ylabel=f"Consumption ({unit})")
+        axis.legend(loc="best")
+        axis.grid(alpha=0.2)
+        figure.tight_layout()
+        figure.savefig(plot_path, dpi=140)
+        plt.close(figure)
+        return
+
+    full_series = prepared[["timestamp", "consumption"]].copy()
+    full_series["timestamp"] = pd.to_datetime(full_series["timestamp"], format="mixed")
+    daily_load = (
+        full_series.set_index("timestamp")["consumption"]
+        .resample("D")
+        .agg(median="median", p95=lambda values: values.quantile(0.95))
+    )
+
+    scored = predictions.copy()
+    scored["timestamp"] = pd.to_datetime(scored["timestamp"], format="mixed")
+    scored["day"] = scored["timestamp"].dt.floor("D")
+    daily_flags = scored.groupby("day").agg(
+        evaluation_rows=("model_anomaly", "size"),
+        isolation_forest_flags=("model_anomaly", "sum"),
+        baseline_flags=("baseline_anomaly", "sum"),
+    )
+    daily_flags["isolation_forest_rate"] = 100 * daily_flags["isolation_forest_flags"] / daily_flags["evaluation_rows"]
+    daily_flags["baseline_rate"] = 100 * daily_flags["baseline_flags"] / daily_flags["evaluation_rows"]
+    daily_flags = daily_flags.reindex(daily_load.index)
+
+    scored["month"] = scored["timestamp"].dt.to_period("M").astype(str)
+    monthly_rates = scored.groupby("month").agg(
+        isolation_forest_rate=("model_anomaly", lambda values: 100 * values.mean()),
+        baseline_rate=("baseline_anomaly", lambda values: 100 * values.mean()),
+    )
+
+    figure = plt.figure(figsize=(13, 8.5), constrained_layout=True)
+    grid = figure.add_gridspec(2, 2, height_ratios=(1.05, 1))
+    daily_axis = figure.add_subplot(grid[0, :])
+    daily_axis.plot(daily_load.index, daily_load["median"], color="#147d61", linewidth=0.8, label="Daily median usage")
+    daily_axis.plot(daily_load.index, daily_load["p95"], color="#78b7a4", linewidth=0.8, label="Daily 95th percentile usage")
+    daily_axis.set(title="Daily load profile and anomaly flag rates", ylabel=f"Usage ({unit})", xlabel="Source date (timezone unspecified)")
+    daily_axis.grid(alpha=0.2)
+    rate_axis = daily_axis.twinx()
+    rate_axis.plot(daily_flags.index, daily_flags["isolation_forest_rate"], color="#d79423", linewidth=0.8, alpha=0.8, label="Isolation Forest flags per evaluated row")
+    rate_axis.plot(daily_flags.index, daily_flags["baseline_rate"], color="#64748b", linewidth=0.8, alpha=0.65, label="Baseline flags per evaluated row")
+    rate_axis.set_ylabel("Flagged evaluation rows (%)")
+    handles_a, labels_a = daily_axis.get_legend_handles_labels()
+    handles_b, labels_b = rate_axis.get_legend_handles_labels()
+    daily_axis.legend(handles_a + handles_b, labels_a + labels_b, loc="upper left", ncol=2, fontsize=8)
+    daily_axis.xaxis.set_major_locator(mdates.MonthLocator(interval=1))
+    daily_axis.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+    daily_axis.tick_params(axis="x", labelrotation=35)
+
+    monthly_axis = figure.add_subplot(grid[1, 0])
+    month_positions = np.arange(len(monthly_rates))
+    width = 0.38
+    monthly_axis.bar(month_positions - width / 2, monthly_rates["isolation_forest_rate"], width, color="#d79423", label="Isolation Forest")
+    monthly_axis.bar(month_positions + width / 2, monthly_rates["baseline_rate"], width, color="#64748b", label="Rolling threshold")
+    monthly_axis.set_xticks(month_positions, monthly_rates.index, rotation=40, ha="right")
+    monthly_axis.set(title="Monthly flagged share", ylabel="Evaluated rows flagged (%)", xlabel="Month")
+    monthly_axis.legend(fontsize=8)
+    monthly_axis.grid(axis="y", alpha=0.2)
+
+    window_axis = figure.add_subplot(grid[1, 1])
+    flagged = scored.loc[scored["model_anomaly"].astype(bool)].sort_values("timestamp").copy()
+    if flagged.empty:
+        window_axis.text(0.5, 0.5, "No Isolation Forest flags", ha="center", va="center", transform=window_axis.transAxes)
+        window_axis.set_axis_off()
+    else:
+        new_run = (
+            flagged["segment_id"].ne(flagged["segment_id"].shift())
+            | flagged["timestamp"].diff().ne(pd.Timedelta(minutes=1))
+        )
+        flagged["run_id"] = new_run.cumsum()
+        runs = flagged.groupby("run_id").agg(
+            start=("timestamp", "min"), end=("timestamp", "max"), rows=("timestamp", "size")
+        ).sort_values("rows", ascending=False)
+        longest = runs.iloc[0]
+        segment = int(flagged.loc[flagged["timestamp"].eq(longest["start"]), "segment_id"].iloc[0])
+        start = longest["start"] - pd.Timedelta(minutes=30)
+        end = longest["end"] + pd.Timedelta(minutes=30)
+        segment_lookup = prepared[["timestamp", "segment_id"]].copy()
+        segment_lookup["timestamp"] = pd.to_datetime(segment_lookup["timestamp"], format="mixed")
+        window = full_series.merge(segment_lookup, on="timestamp", how="left")
+        window = window[(window["segment_id"] == segment) & (window["timestamp"].between(start, end))]
+        window_flags = flagged[(flagged["segment_id"] == segment) & flagged["timestamp"].between(start, end)]
+        window_axis.plot(window["timestamp"], window["consumption"], color="#147d61", linewidth=1.0, label="Minute usage")
+        window_axis.scatter(window_flags["timestamp"], window_flags["consumption"], color="#d79423", marker="x", s=18, label="Isolation Forest flag")
+        window_axis.set(title=f"Longest flagged run ({int(longest['rows'])} consecutive minute rows)", ylabel=f"Usage ({unit})", xlabel="Source time (timezone unspecified); flags are screening results")
+        window_axis.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d %H:%M"))
+        window_axis.tick_params(axis="x", labelrotation=35)
+        window_axis.legend(fontsize=8)
+        window_axis.grid(alpha=0.2)
+
+    figure.suptitle("Consumption pattern screening — flags are not fault findings", fontsize=14)
+    figure.savefig(plot_path, dpi=150)
+    plt.close(figure)
 
 
 def run_experiment(
@@ -126,6 +232,8 @@ def run_experiment(
     baseline_array = predictions["baseline_anomaly"].astype(bool).to_numpy()
     score_values = predictions["anomaly_score"].astype(float)
     flagged = predictions.loc[model_flags]
+    strongest_positions = flagged["anomaly_score"].astype(float).nsmallest(10).index
+    flagged = flagged.loc[strongest_positions]
     representative = []
     for _, row in flagged.head(10).iterrows():
         representative.append({
@@ -142,20 +250,13 @@ def run_experiment(
     plot_path = os.path.join(output_dir, "anomaly_plot.png")
     predictions.to_csv(csv_path, index=False)
 
-    figure, axis = plt.subplots(figsize=(11, 4.5))
-    x_values = np.arange(len(predictions))
-    axis.plot(x_values, predictions["consumption"], color="#147d61", linewidth=1.5, label="Consumption")
-    axis.scatter(x_values[model_flags], predictions.loc[model_flags, "consumption"], color="#d79423", marker="x", s=55, label="Isolation Forest anomaly")
-    axis.set(
-        title="Consumption pattern and Isolation Forest flags",
-        xlabel="Evaluation row (chronological when timestamps exist)",
-        ylabel=f"Consumption ({unit})",
+    _save_anomaly_plot(
+        prepared,
+        predictions,
+        unit,
+        plot_path,
+        has_timestamps=bool(dataset_metadata["timestamp_column"]),
     )
-    axis.legend(loc="best")
-    axis.grid(alpha=0.2)
-    figure.tight_layout()
-    figure.savefig(plot_path, dpi=140)
-    plt.close(figure)
 
     limitations = [
         "Anomaly flags describe unusual values relative to this selected series and do not establish a faulty bill, meter problem, theft, tampering, overbilling, or a specific appliance cause.",
