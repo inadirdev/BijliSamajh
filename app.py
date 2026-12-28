@@ -20,7 +20,16 @@ from modules.analysis.bill_analysis import analyze_bill
 from modules.analysis.history_comparison import compare_bills
 from modules.analysis.meter_tracker import analyze_meter_readings
 from modules.document_processing.bill_parser import parse_bill
+from modules.document_processing.statement import CHARGES, breakdown, submitted_charges
 from modules.document_processing.validation import SUPPORTED_BILL_EXTENSIONS
+from services.panel_report import load_panel
+from services.tariff_estimator import estimate as estimate_bill
+from services.energy_coach import coach
+from services.personal_forecast import forecast
+from services.printed_history import report, reviewed_history
+from services.dashboard import dashboard, month
+from services import review_preview as previews
+from services import bijli_llm
 from services.ai_assistant import answer_question, assistant_status
 from services.ai_context import build_user_context
 from services.consumption_forecast import ForecastServiceError, load_forecast_page_data
@@ -178,29 +187,35 @@ def create_app(test_config=None):
     def database_operation_failed(error):
         error_code = getattr(error, "sqlite_errorcode", "unavailable")
         app.logger.error("Database operation failed (SQLite error code %s).", error_code)
+        if isinstance(error_code, int) and (error_code & 255) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            return ("Database busy. Finish any pending edits in DB Browser, then return "
+                    "to the previous page and retry.", 503, {"Retry-After": "5"})
         return "A database operation failed. No changes were reported as successful; try again later.", 500
 
     @app.route("/")
     def index():
         bills = _bills()
-        history = compare_bills(bills)
-        latest = history[-1] if history else None
-        analysis = None
-        if latest:
-            prior = [bill for bill in bills if bill["id"] != latest["id"] and (not latest.get("billing_end") or (bill.get("billing_end") or "") < latest["billing_end"])]
-            analysis = analyze_bill(latest, prior)
+        view = dashboard(bills, request.args.get("bill", type=int))
+        latest = view["latest"]
+        analysis = analyze_bill(latest, [b for b in view["bills"] if month(b) and month(b)<month(latest)]) if latest else None
         readings = _readings()
         settings = _settings()
         tracker = analyze_meter_readings(readings, _float_or_none(settings.get("target_units")), settings.get("cycle_end_date")) if readings else None
         warnings = (analysis["warnings"] if analysis else []) + (tracker["warnings"] if tracker else [])
         warnings = _filter_alerts(warnings, settings)
+        outlook = forecast(bills, latest, readings, settings)
         return render_template(
-            "index.html", latest=latest, analysis=analysis, bills=history,
-            chart_labels=[bill.get("billing_end") or f"Bill {bill['id']}" for bill in history],
-            chart_units=[bill.get("reported_units") for bill in history],
+            "index.html", ledger=report(latest or {}), outlook=outlook, plan=coach(bills,latest,outlook), panel=load_panel(app.config["ML_RESULTS_FOLDER"]), **view, month=month,
             tracker=tracker, settings=settings, warnings=warnings,
             notification_count=len(warnings),
         )
+
+    @app.route("/api/bill-estimate", methods=["POST"])
+    def bill_estimate():
+        try:
+            return jsonify(estimate_bill(request.get_json(silent=True) or {}))
+        except (ValueError, TypeError, OverflowError) as exc:
+            return jsonify({"error": str(exc) or "Please check the estimate inputs."}), 400
 
     @app.route("/health")
     def health():
@@ -301,6 +316,7 @@ def create_app(test_config=None):
 
     @app.route("/logout", methods=["POST"])
     def logout():
+        previews.discard(session.pop("preview_key", None))
         session.clear()
         flash("You have been logged out.", "success")
         return redirect(url_for("login"))
@@ -405,7 +421,13 @@ def create_app(test_config=None):
         path = os.path.join(app.config["UPLOAD_FOLDER"], f"{uuid.uuid4().hex}{extension}")
         try:
             uploaded.save(path)
-            extraction = parse_bill(path)
+            hint = request.form.get("provider", "").strip()
+            extraction = parse_bill(path, hint) if hint else parse_bill(path)
+            previews.discard(session.pop("preview_key", None))
+            try:
+                session["preview_key"] = previews.create(path, _current_user_id())
+            except (OSError, ValueError, RuntimeError):
+                flash("Preview unavailable. Check the original document separately.", "warning")
             session["bill_review"] = extraction
             session.pop("bill_review_values", None)
             return redirect(url_for("review"))
@@ -418,6 +440,17 @@ def create_app(test_config=None):
             if os.path.exists(path):
                 os.remove(path)
         return redirect(url_for("upload"))
+
+    @app.get("/review/preview/<key>")
+    def review_preview(key):
+        if not session.get("bill_review") or key != session.get("preview_key"):
+            abort(404)
+        data = previews.read(key, _current_user_id())
+        if not data:
+            abort(404)
+        response = send_file(io.BytesIO(data), mimetype="image/jpeg")
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     @app.route("/review")
     def review():
@@ -447,6 +480,9 @@ def create_app(test_config=None):
             extraction=extraction,
             bill=bill,
             review_values=review_values,
+            register_values={k: submitted_values.get("solar_"+k, v) for k,v in extraction.get("extraction_metadata", {}).get("registers", {}).items()},
+            charge_labels=CHARGES,
+            charge_values={k: submitted_values.get("charge_" + k, bill.get("charges", {}).get(k, "")) for k in CHARGES},
             review_field_rows=review_field_rows,
             review_fields_by_name=review_fields_by_name,
             field_counts=field_classification["counts"],
@@ -458,12 +494,28 @@ def create_app(test_config=None):
         if not extraction:
             flash("Your review session expired. Upload the bill again.", "warning")
             return redirect(url_for("upload"))
-        session["bill_review_values"] = request.form.to_dict(flat=True)
+        if request.form.get("preview_key", session.get("preview_key")) == session.get("preview_key"):
+            session["bill_review_values"] = request.form.to_dict(flat=True)
         if request.form.get("confirm_review") != "yes":
             flash("Review the extracted values and confirm before saving.", "danger")
             return redirect(url_for("review"))
 
+        if request.form.get("preview_key", session.get("preview_key")) != session.get("preview_key"):
+            flash("This bill has been replaced. Review the most recent upload.", "warning")
+            return redirect(url_for("review"))
         bill = dict(extraction["bill"])
+        registers = {}
+        for key in extraction.get("extraction_metadata", {}).get("registers", {}):
+            raw = request.form.get("solar_" + key, "").strip()
+            if raw:
+                if not re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,3})?", raw):
+                    flash("Check the grid register values in kWh.", "danger")
+                    return redirect(url_for("review"))
+                registers[key] = float(raw)
+        if registers:
+            bill["registers"] = registers
+        if "offpeak" in extraction.get("extraction_metadata", {}).get("registers", {}):
+            bill["reading_register"] = "Off-peak import"
         for field in ("previous_reading", "current_reading", "reported_units", "payable_amount", "billing_days"):
             value = request.form.get(field, "").strip()
             if not value:
@@ -477,6 +529,22 @@ def create_app(test_config=None):
             except ValueError:
                 flash(f"Enter a valid non-negative value for {field.replace('_', ' ')}; billing days must be a positive whole number.", "danger")
                 return redirect(url_for("review"))
+
+        previous, current = bill["previous_reading"], bill["current_reading"]
+        if previous is not None and current is not None and current >= previous:
+            delta = round(current - previous, 6)
+            if bill.get("reading_register"):
+                if "offpeak" in registers and abs(registers["offpeak"] - delta) > 0.0005:
+                    flash("Off-peak import differs from the meter change. Check both readings and the register.", "danger")
+                    return redirect(url_for("review"))
+                if request.form.get("unit_mode") == "auto":
+                    bill["registers"] = dict(registers, offpeak=delta)
+                    bill["offpeak_meter_delta"] = delta
+            elif (not registers and "net_metering" not in (bill.get("provider_format") or "")
+                  and extraction["bill"].get("reported_units") is None
+                  and request.form.get("unit_mode") == "auto"):
+                bill["reported_units"] = delta
+                bill["units_source"] = "meter_difference"
 
         for field in ("billing_start", "billing_end"):
             value = request.form.get(field, "").strip()
@@ -528,6 +596,16 @@ def create_app(test_config=None):
             bill["billing_days"] = (end - start).days + 1
         bill["provider_format"] = request.form.get("provider_format", bill.get("provider_format") or "unselected_demo_format").strip() or "unselected_demo_format"
         bill["tariff_label"] = request.form.get("tariff_label", "").strip() or None
+        try:
+            if bill.pop("printed_history", None):
+                rows = reviewed_history(extraction["bill"], request.form, billing_month)
+                if rows:
+                    bill["printed_history"] = rows
+            bill["charges"] = submitted_charges(request.form)
+        except ValueError as error:
+            flash(str(error), "danger")
+            return redirect(url_for("review"))
+        bill.pop("charge_conflicts", None)
         bill["verified"] = True
         database = _database()
         cursor = database.execute(
@@ -535,6 +613,7 @@ def create_app(test_config=None):
             (bill["provider_format"], bill["billing_month"], bill["reading_date"], bill["due_date"], bill["billing_start"], bill["billing_end"], bill["billing_days"], bill["previous_reading"], bill["current_reading"], bill["reported_units"], bill["payable_amount"], bill["tariff_label"], json.dumps(bill), _current_user_id()),
         )
         database.commit()
+        previews.discard(session.pop("preview_key", None))
         session.pop("bill_review", None)
         session.pop("bill_review_values", None)
         flash("Bill saved as verified after your confirmation.", "success")
@@ -549,7 +628,7 @@ def create_app(test_config=None):
             return redirect(url_for("history"))
         previous = [item for item in bills if item["id"] != bill_id and (not bill.get("billing_end") or (item.get("billing_end") or "") < bill["billing_end"])]
         analysis = analyze_bill(bill, previous)
-        return render_template("analysis.html", bill=bill, analysis=analysis)
+        return render_template("analysis.html", bill=bill, analysis=analysis, charges=breakdown(bill))
 
     @app.route("/analysis/<int:bill_id>/report.pdf")
     def bill_report(bill_id):
@@ -572,6 +651,7 @@ def create_app(test_config=None):
             f"Due date: {_report_value(bill.get('due_date'))}",
             f"Billing period: {bill.get('billing_start') or 'Not recorded'} to {bill.get('billing_end') or 'Not recorded'}",
             f"Provider format: {bill.get('provider_format') or 'Not recorded'}",
+            *([f"Meter register: {bill['reading_register']}"] if bill.get("reading_register") else []),
             f"Previous reading: {_report_value(bill.get('previous_reading'))}",
             f"Current reading: {_report_value(bill.get('current_reading'))}",
             f"Units consumed: {_report_value(bill.get('reported_units'))}",
@@ -589,6 +669,13 @@ def create_app(test_config=None):
             )
         else:
             lines.append("- No rule-based warnings were triggered.")
+        if bill.get("charges"):
+            summary = breakdown(bill)
+            lines.extend(["", "Charge breakdown (Rs.)"])
+            lines.extend(f"{label}: {amount}" for label, amount, _, _ in summary["items_list"])
+            lines.append("Itemized subtotal: " + summary["total"])
+            if summary["difference"] is not None:
+                lines.append(f"Payable minus itemized subtotal: {summary['difference']}")
         lines.extend(("", "This report summarizes user-confirmed values. It is not an official utility bill or verdict."))
 
         document = pymupdf.open()
@@ -733,7 +820,7 @@ def create_app(test_config=None):
                 flash("The saved ML summary could not be read as valid JSON.", "warning")
         plot_exists = os.path.isfile(os.path.join(app.config["ML_RESULTS_FOLDER"], "anomaly_plot.png"))
         return render_template(
-            "ml_results.html",
+            "ml_results.html", panel=load_panel(app.config["ML_RESULTS_FOLDER"]),
             summary=summary,
             plot_exists=plot_exists,
             dataset_files=dataset_files,
@@ -762,17 +849,54 @@ def create_app(test_config=None):
             forecast_error=None,
         )
 
+    def chat_reply(data):
+        question = data.get("question")
+        if not isinstance(question, str) or not 1 <= len(question.strip()) <= 1000:
+            raise ValueError("Enter a question between 1 and 1000 characters.")
+        lang = data.get("language", "auto")
+        if lang not in ("auto", "ur", "roman", "en"):
+            raise ValueError("Invalid language.")
+        raw = data.get("bill_id")
+        if raw not in (None, "") and not re.fullmatch(r"[1-9][0-9]{0,17}", str(raw)):
+            raise ValueError("Invalid bill.")
+        selected = int(raw) if raw else None
+        enabled = app.config.get("LOCAL_LLM", not app.testing)
+        if not enabled and not selected and "language" not in data and bijli_llm.language(question, "auto") == "en":
+            return answer_question(question, _assistant_context()), assistant_status(), None
+        records = _bills()
+        if selected is not None and not any(b["id"] == selected for b in records):
+            raise ValueError("Choose a verified bill from your account.")
+        if bijli_llm.language(question, lang) == "en" and re.search(
+            r"\b(ocr|extraction|tracker|allowance|alerts?|warnings?|ml experiment|review screen)\b", question, re.I
+        ):
+            context = _assistant_context()
+            if selected:
+                context["alerts"] = [
+                    item for item in _current_user_alerts()
+                    if item.get("bill_id") in (None, selected)
+                ]
+                context["latest_bill"] = next(b for b in records if b["id"] == selected)
+            status = dict(assistant_status(), label="Local checks / Rules")
+            return answer_question(question, context).replace("latest verified bill", "selected verified bill"), status, selected
+        answer, used, source = bijli_llm.explain(question.strip(), records, selected, lang, enabled)
+        status = {"available": True, "provider": "qwen_local" if used else "local_rule_based",
+                  "label": "Qwen 2.5 / Local AI" if used else "Local summary / Rules",
+                  "llm_connected": used}
+        return answer, status, source
+
     @app.route("/assistant", methods=["GET", "POST"])
     def assistant():
-        question = ""
-        answer = None
+        question = request.form.get("question", "")
+        answer = source = None
+        status = assistant_status()
         if request.method == "POST":
-            question = request.form.get("question", "").strip()
             try:
-                answer = answer_question(question, _assistant_context())
+                answer, status, source = chat_reply(request.form)
             except ValueError as error:
                 flash(str(error), "danger")
-        return render_template("assistant.html", question=question, answer=answer)
+        records = sorted(_bills(), key=lambda b: (month(b), b["id"]), reverse=True)
+        return render_template("assistant.html", question=question, answer=answer,
+                               records=records, month=month, source=source, status=status)
 
     @app.route("/api/assistant/chat", methods=["POST"])
     def assistant_chat():
@@ -780,22 +904,36 @@ def create_app(test_config=None):
         if not isinstance(payload, dict):
             return jsonify({"error": "Send a JSON object containing a question."}), 400
         try:
-            answer = answer_question(payload.get("question"), _assistant_context())
+            answer, status, source = chat_reply(payload)
         except ValueError as error:
             return jsonify({"error": str(error)}), 400
-        return jsonify({
-            "answer": answer,
-            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "status": assistant_status(),
-        })
+        return jsonify({"answer": answer, "bill_id": source,
+                        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        "status": status})
 
     return app
 
 
+def _schema_ready(database):
+    objects = set(database.execute("SELECT type, name FROM sqlite_master"))
+    tables = {"users", "verified_bills", "meter_readings", "app_settings", "user_settings"}
+    if not all(("table", name) in objects for name in tables):
+        return False
+    bills = {row[1] for row in database.execute("PRAGMA table_info(verified_bills)")}
+    readings = {row[1] for row in database.execute("PRAGMA table_info(meter_readings)")}
+    return ({"user_id", "billing_month", "reading_date", "due_date"} <= bills
+            and "user_id" in readings
+            and ("index", "idx_verified_bills_user_period") in objects)
+
+
 def initialize_database(path):
+    from contextlib import closing
+
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with sqlite3.connect(path) as database:
+    with closing(sqlite3.connect(path, timeout=15)) as database, database:
         database.execute("PRAGMA foreign_keys = ON")
+        if _schema_ready(database):
+            return
         database.execute("BEGIN IMMEDIATE")
         database.execute("""CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -866,7 +1004,7 @@ def _create_meter_readings_table(database):
 
 def _database():
     if "database" not in g:
-        database = sqlite3.connect(current_app_config_path())
+        database = sqlite3.connect(current_app_config_path(), timeout=10)
         database.row_factory = sqlite3.Row
         database.execute("PRAGMA foreign_keys = ON")
         g.database = database

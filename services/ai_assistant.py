@@ -7,7 +7,11 @@ _provider = LocalRuleBasedProvider()
 
 
 def assistant_status():
-    return _provider.availability()
+    from services.bijli_llm import available
+    status = _provider.availability()
+    if available():
+        status["label"] = "Qwen 2.5 / Ready locally"
+    return status
 
 
 def answer_question(question, context):

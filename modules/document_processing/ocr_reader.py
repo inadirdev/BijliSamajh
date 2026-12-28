@@ -2,6 +2,8 @@
 Configure the Tesseract path via environment/config, never hard-code it."""
 
 import os
+import re
+from .providers import detect
 
 import pymupdf
 import pytesseract
@@ -52,12 +54,34 @@ def _configure_tesseract():
 
 
 def _ocr_image_with_layout(source):
-    image = ImageOps.autocontrast(source.convert("L"))
-    image = ImageEnhance.Contrast(image).enhance(1.5)
+    image = ImageOps.exif_transpose(source).convert("L")
+    if image.width < 1500 and image.height < 2400:
+        scale = min(2, 1500 / image.width)
+        image = image.resize((round(image.width * scale), round(image.height * scale)), Image.Resampling.LANCZOS)
+    image = ImageOps.autocontrast(image, cutoff=0.2)
+    primary = _read_layout(image, 3)
+    if _quality(primary) < 8:
+        # Sparse segmentation keeps independent cells in dense bilingual tables.
+        try:
+            retry = _read_layout(image.point(lambda v: 255 if v > 175 else 0), 11)
+        except (RuntimeError, OSError):
+            return primary
+        if _quality(retry) > _quality(primary):
+            return retry
+    return primary
+
+
+def _quality(page):
+    text = page["text"].lower()
+    labels = set(re.findall(r"\b(?:previous|present|reading|units|tariff|payable|due|month|charges|gst|arrears|consumed)\b",text))
+    numbers = re.findall(r"\b\d{1,8}\b",text)
+    return len(labels) + min(len(numbers), 4)/2 + 2*bool(detect(text))
+
+
+def _read_layout(image, mode):
     data = pytesseract.image_to_data(
-        image,
-        config="--oem 3 --psm 3",
-        output_type=pytesseract.Output.DICT,
+        image, config=f"--oem 3 --psm {mode}",
+        output_type=pytesseract.Output.DICT, timeout=35,
     )
     lines = {}
     words = []

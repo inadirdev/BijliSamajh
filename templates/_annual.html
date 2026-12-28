@@ -1,0 +1,30 @@
+<section class="annual" aria-labelledby="annual-title">
+<header><div><p class="eyebrow">Printed history &middot; {{ ledger.rows|length }} months</p>
+<h2 id="annual-title">{{ 'Net electricity exchange' if ledger.solar else 'Consumption history' }}</h2>
+<small>{{ ledger.rows[0][0] }} &ndash; {{ ledger.rows[-1][0] }} &middot; Before this bill</small></div>
+<div class="chart-actions">
+<div class="switch-pair" role="group" aria-label="Chart style">
+<button type="button" data-style="bar" aria-pressed="true">Bars</button>
+<button type="button" data-style="line" aria-pressed="false">Line</button>
+</div>
+<select class="form-select" id="annual-metric" aria-label="History metric">
+<option value="1">{{ 'Net units' if ledger.solar else 'Usage' }} (kWh)</option>
+<option value="2">Billed (Rs.)</option><option value="3">Paid (Rs.)</option></select></div></header>
+<div class="annual-body">
+<div class="annual-chart"><canvas id="annual-chart" role="img" aria-label="Previous monthly figures from the selected bill"></canvas></div>
+<aside>
+<div class="month-detail"><label for="point-month">Monthly detail</label>
+<select id="point-month" aria-label="Inspect a month"></select>
+<output id="point-value" aria-live="polite"></output></div>
+<span>Average monthly {{ 'net units' if ledger.solar else 'usage' }}</span>
+<strong>{{ number(ledger.average) }} kWh</strong>
+<span>Median bill</span><strong>{{ money(ledger.typical) }}</strong>
+{% if ledger.tip %}<p>{{ ledger.tip }}</p>{% endif %}
+<a href="#outlook">Explore forecast &rarr;</a>
+</aside></div>
+{% if ledger.solar %}<small>Negative values indicate net exports. Net units cannot measure household consumption or total grid imports.</small>{% endif %}
+<details><summary>View monthly figures</summary>
+<table><thead><tr><th>Month</th><th>{{ 'Net ' if ledger.solar }}kWh</th><th>Bill (Rs.)</th><th>Paid (Rs.)</th></tr></thead>
+<tbody>{% for row in ledger.rows %}<tr><th>{{ row[0] }}</th>{% for value in row[1:] %}<td>{{ number(value) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></details>
+<script type="application/json" id="annual-data">{{ ledger.rows|tojson }}</script>
+</section>

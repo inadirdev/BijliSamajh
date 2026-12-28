@@ -9,6 +9,10 @@ Never set verified=true here.
 import re
 from datetime import datetime
 import os
+from .grid import extract_grid
+from .providers import NAMES, canonical, detect, is_solar, layout_text, reconcile, payable_cells
+from .statement import supplement, apply_tables
+import pymupdf
 
 from modules.document_processing.bill_reader import extract_text
 from modules.document_processing.ocr_reader import ocr_image_with_layout, ocr_pdf_with_layout
@@ -171,6 +175,9 @@ def _extract_labeled_fields(text):
                 r"\s*(?:\(\s*kwh\s*\))?\s*[:#=-]?\s*([\d,]+(?:\.\d+)?)"
             )
         match = re.search(pattern, text, re.IGNORECASE)
+        if field == "reported_units" and match and re.match(r"units\s*\n", match.group(), re.I):
+            # PDF table headers can be followed by the first value in a different column.
+            match = None
         if match:
             try:
                 bill[field] = _number(match.group(1))
@@ -253,14 +260,41 @@ def _extract_labeled_fields(text):
             bill["billing_days"] = (end - start).days + 1
             evidence["billing_days"] = {"confidence": "high", "reason": "Calculated from the explicitly labelled billing-period dates."}
 
+    supplement(text, bill, evidence)
     return bill, evidence
 
 
-def parse_bill(file_path):
+def parse_bill(file_path, provider_hint=None):
     """Extract supported labelled fields while leaving uncertain values for review."""
     validate_bill_file(file_path)
+    if provider_hint and provider_hint not in NAMES:
+        raise ValueError("Choose a supported provider or automatic detection.")
     is_pdf = os.path.splitext(file_path)[1].lower() == ".pdf"
     notes = []
+    try:
+        grid = extract_grid(file_path)
+    except (RuntimeError, OSError, ValueError):
+        grid = None
+    if grid:
+        values, registers, charges, regions = grid
+        name = values.get("provider_name","LESCO")
+        solar = name == "LESCO"
+        if provider_hint and NAMES[provider_hint] != name:
+            raise ValueError("The provider differs from the detected grid. Check the selected company.")
+        bill = dict.fromkeys(BILL_FIELDS)
+        bill.update(values, provider_format="lesco_net_metering" if solar else "mepco",
+                    verified=False, charges=charges)
+        evidence = {key: {"confidence": "medium", "reason": f"Read from the {name} grid."}
+                    for key in values if key in BILL_FIELDS}
+        if solar:
+            evidence["reported_units"] = {"confidence": "uncertain",
+                "reason": "Separate import and export registers."}
+        return {"bill": bill, "errors": [],
+                "review_required": [key for key in BILL_FIELDS if bill[key] is None and key != "tariff_label"],
+                "extraction_metadata": {"method": "ocr", "provider_format": bill["provider_format"],
+                    "regions": regions, "registers": registers, "field_evidence": evidence,
+                    "notes": ["LESCO off-peak readings." if solar else "MEPCO printed units checked against both readings."],
+                    "confidence_note": "Review the highlighted source cells before saving."}}
     if is_pdf:
         try:
             pages = extract_text(file_path)
@@ -272,7 +306,10 @@ def parse_bill(file_path):
         text = ""
         method = "image_ocr"
 
-    bill, evidence = _extract_labeled_fields(text)
+    native_text = text
+    ocr_text = ""
+    provider = detect(text) or provider_hint
+    bill, evidence = _extract_labeled_fields(canonical(text,provider))
     if is_pdf and not evidence and not text.strip():
         notes.append("Selectable PDF text was insufficient; OCR was attempted.")
     non_whitespace_length = len(re.sub(r"\s", "", text))
@@ -280,6 +317,7 @@ def parse_bill(file_path):
     should_attempt_ocr = (
         not is_pdf
         or not evidence
+        or (provider and (bill["payable_amount"] is None or bill["reported_units"] is None))
         or (len(evidence) < 3 and non_whitespace_length < 120)
         or lesco_needs_layout
     )
@@ -292,16 +330,30 @@ def parse_bill(file_path):
             notes.append(f"OCR was unavailable or failed ({type(error).__name__}); text extraction remains unverified.")
         else:
             ocr_text = "\n".join(page["text"] for page in ocr_layout_pages)
-            ocr_bill, ocr_evidence = _extract_labeled_fields(ocr_text)
-            if len(ocr_evidence) > len(evidence) or _is_lesco_net_metering(ocr_text):
-                bill, evidence = ocr_bill, ocr_evidence
-                text = ocr_text
-                method = "ocr"
-                notes.append("OCR output was selected because it contained more explicitly labelled fields.")
-            elif ocr_text.strip():
-                notes.append("OCR was attempted, but it did not recognize more labelled fields than selectable text.")
+            ocr_provider = detect(ocr_text)
+            if ocr_provider and provider and ocr_provider != provider:
+                raise ValueError("The company names disagree. Upload one bill and check the provider selection.")
+            provider = ocr_provider or provider
+            ocr_bill, ocr_evidence = _extract_labeled_fields(canonical(ocr_text,provider))
+            if ocr_text.strip():
+                if not evidence and not bill.get("charges") and not lesco_needs_layout:
+                    bill, evidence, text = ocr_bill, ocr_evidence, ocr_text
+                    method = "ocr"
+                else:
+                    # Keep native PDF values. Never use a generic register on a solar bill.
+                    if _is_lesco_net_metering(ocr_text) or lesco_needs_layout:
+                        bill["provider_format"] = "lesco_net_metering"
+                        bill["reported_units"] = None
+                        evidence["reported_units"] = {"confidence": "uncertain", "reason": "Check separate meter registers."}
+                    for field, detail in ocr_evidence.items():
+                        if field not in evidence and ocr_bill[field] is not None:
+                            bill[field], evidence[field] = ocr_bill[field], detail
+                    for key, value in ocr_bill.get("charges", {}).items():
+                        if key not in bill.get("charge_conflicts", []):
+                            bill.setdefault("charges", {}).setdefault(key, value)
+                    notes.append("OCR checked for fields missing from the selectable PDF text.")
 
-    if _is_lesco_net_metering(text):
+    if bill["provider_format"] == "lesco_net_metering":
         bill["payable_amount"] = None
         evidence.pop("payable_amount", None)
         payable_amounts = [
@@ -317,6 +369,57 @@ def parse_bill(file_path):
             }
         notes.append("Separate net-metering registers were not combined into reported units.")
 
+    layouts = []
+    if is_pdf and method == "pdf_text":
+        with pymupdf.open(file_path) as document:
+            layouts.extend([word[:5] for word in page.get_text("words")] for page in document)
+    for page in ocr_layout_pages:
+        layouts.append([(w["left"], w["top"], w["left"] + w["width"],
+                         w["top"] + w["height"], w["text"]) for w in page.get("words", [])])
+    solar = is_solar(native_text + "\n" + ocr_text) or bill["provider_format"] == "lesco_net_metering"
+    if provider_hint and provider and provider_hint != provider:
+        raise ValueError("The detected provider differs from your selection. Check the file or use automatic detection.")
+    if provider:
+        bill["provider_name"] = NAMES[provider]
+        bill["provider_format"] = provider + ("_net_metering" if solar else "")
+        notes.append("Provider selected on upload." if provider_hint else "Provider identified from bill text.")
+        for layout in layouts:
+            rebuilt = canonical("\n".join(layout_text(layout)), provider)
+            candidate, details = _extract_labeled_fields(rebuilt)
+            reconcile(bill, evidence, candidate, details)
+            if bill["payable_amount"] is None and "payable_amount" not in evidence:
+                amounts = set(payable_cells(layout))
+                if len(amounts) == 1:
+                    bill["payable_amount"] = amounts.pop()
+                    evidence["payable_amount"] = {"confidence":"medium","reason":"Aligned below the payment heading."}
+    elif solar:
+        bill["provider_format"] = "unknown_net_metering"
+    if solar:
+        for key in ("previous_reading", "current_reading", "reported_units"):
+            bill[key] = None
+            evidence.pop(key, None)
+        evidence["reported_units"] = {"confidence":"uncertain","reason":"Confirm separate solar registers before entering total usage."}
+    apply_tables(bill, evidence, layouts, solar)
+    if bill.get("charge_conflicts"):
+        notes.append("Conflicting charges omitted. Check " + ", ".join(bill["charge_conflicts"]) + ".")
+    regions = {}
+    if layouts:
+        if is_pdf and method == "pdf_text":
+            with pymupdf.open(file_path) as doc:
+                width, height = doc[0].rect.width, doc[0].rect.height
+        else:
+            width, height = ocr_layout_pages[0]["width"], ocr_layout_pages[0]["height"]
+        targets = {key: bill[key] for key in evidence if bill[key] is not None}
+        targets.update({"charge_"+key: v for key, v in bill.get("charges", {}).items()})
+        def normalized(token):
+            token = str(token).strip(" :").replace(",", "")
+            return str(float(token)) if re.fullmatch(r"-?\d+(?:\.\d+)?", token) else token.lower()
+        for key, value in targets.items():
+            matches = [w for w in layouts[0] if normalized(w[4]) == normalized(value)]
+            if len(matches) == 1:
+                x, y, r, b, _ = matches[0]
+                regions[key] = [round(z*100/size, 3) for z, size in
+                                zip((x,y,r,b), (width,height,width,height))]
     review_required = [
         field for field in BILL_FIELDS
         if field not in ("provider_format", "tariff_label", "verified") and bill[field] is None
@@ -324,18 +427,18 @@ def parse_bill(file_path):
     errors = []
     if not text.strip():
         errors.append("No readable bill text was found. Review the PDF or configure Tesseract OCR.")
-    elif not any(bill[field] is not None for field in evidence):
+    elif not bill.get("charges") and not any(bill[field] is not None for field in evidence):
         if bill["provider_format"] == PROVIDER_FORMAT:
             errors.append("No supported labelled fields were recognized; the bill layout has not been selected/configured.")
         else:
-            errors.append("No supported fields were recognized in the detected LESCO layout; review the PDF or enter values manually.")
+            errors.append("No supported fields were recognized in this layout; review the PDF or enter values manually.")
 
     return {
         "bill": bill,
         "review_required": review_required,
         "errors": errors,
         "extraction_metadata": {
-            "method": method,
+            "method": "pdf_text_and_ocr" if method == "pdf_text" and ocr_text.strip() else method, "regions": regions,
             "provider_format": bill["provider_format"],
             "field_evidence": evidence,
             "confidence_note": "Confidence labels are rule-based indicators of label matching, not calibrated OCR accuracy.",

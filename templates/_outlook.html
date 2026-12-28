@@ -1,0 +1,39 @@
+<section class="outlook" id="outlook">
+<div class="out-head"><div><p class="eyebrow">PERSONAL FORECAST · 30 DAYS</p>
+<h2>{{ 'Grid imports' if outlook.grid else 'Electricity use' }} &amp; bill outlook</h2></div>
+{% if outlook.method %}<span>{{ outlook.method }}</span>{% endif %}
+<a href="{{ url_for('tracker') }}">Update readings →</a></div>
+{% if outlook.empty %}<p>{{ outlook.empty }}</p>{% for note in outlook.notes %}<small>{{ note }}</small>{% endfor %}
+{% else %}
+<p class="muted">From the {{ outlook.start }} reading through {{ outlook.finish }}{% if outlook.sources %} · Bill history {% for id in outlook.sources %}<a href="{{ url_for('bill_analysis',bill_id=id) }}">#{{ id }}</a> {% endfor %}{% endif %}</p>
+<div class="out-grid">
+<div>
+<div class="out-values"><div>Projected {{ 'imports' if outlook.grid else 'use' }}<strong>{{ number(outlook.total) }} kWh</strong></div>
+<div>{{ 'Historical budget' if outlook.grid else 'Estimated payable' }}<strong>{{ money(outlook.price) }}</strong></div></div>
+<div class="out-chart"><canvas id="cycle-trend" role="img" aria-label="Cumulative usage, projected use and reference pace in kWh"></canvas></div>
+<small>Dashed lines assume steady use through day 30. Select a legend item to hide or show it.</small>
+</div>
+<div class="out-insight">
+<h3>Plan the remaining {{ outlook.remaining }} days</h3>
+{% if outlook.elapsed %}<p>{{ number(outlook.used) }} kWh recorded over {{ outlook.elapsed }} days · {{ number(outlook.used/outlook.elapsed) }} kWh/day.</p>
+{% elif not outlook.grid %}<p>Add a cumulative reading after the opening reading to update the projection.</p>{% endif %}
+{% if outlook.target is not none %}
+<p>Target {{ number(outlook.target) }} kWh · {{ number((outlook.total-outlook.target)|abs) }} kWh {{ 'above' if outlook.total>outlook.target else 'below' if outlook.total<outlook.target else 'from' }} target.</p>
+{% if outlook.target > outlook.used %}<p>Daily allowance from the last reading <b>{{ number((outlook.target-outlook.used)/outlook.remaining) }} kWh</b></p>{% endif %}
+{% endif %}
+<label for="cut">Reduce projected remaining use by <output id="cut-pct">10%</output></label>
+<input class="form-range" id="cut" type="range" min="0" max="40" step="5" value="10">
+<div class="cut-options" role="group" aria-label="Reduction presets">
+{% for pct in [0,10,20,30,40] %}<button type="button" data-cut="{{ pct }}">{{ pct }}%</button>{% endfor %}
+</div>
+<div aria-live="polite" id="scenario" aria-live="polite"></div>
+{% if outlook.rate is not none %}<small>Using Rs. {{ number(outlook.rate) }}/kWh including historical charges. Actual utility rates may differ.</small>{% endif %}
+</div></div>
+{% for note in outlook.notes %}<p class="out-note">{{ note }}</p>{% endfor %}
+{% if outlook.benchmark %}<details><summary>Model comparison &amp; uncertainty</summary>
+<p>Ridge estimate {{ number(outlook.estimate) }} kWh{% if outlook.pace is not none %} · Meter pace {{ number(outlook.pace) }} kWh{% endif %}. The model uses previous daily use, season and available readings. From day 14 the main forecast uses meter pace.</p>
+<p>At day {{ outlook.benchmark.day }}, the closest tested checkpoint, average absolute error on 12 held-out LUMS homes was {{ number(outlook.benchmark.mae) }} kWh for Ridge and {{ number(outlook.benchmark.baseline) }} kWh for the simple baseline. These errors describe the study, not a personal guarantee.</p></details>{% endif %}
+<script type="application/json" id="cycle-data">{{ outlook|tojson }}</script>
+<script defer src="{{ url_for('static',filename='js/outlook.js') }}"></script>
+{% endif %}
+</section>

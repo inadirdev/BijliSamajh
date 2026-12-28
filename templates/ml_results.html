@@ -7,6 +7,8 @@
   <p>This experiment is separate from bill calculations and rule-based alerts. An anomaly flag is not an assessment of bill correctness.</p>
 </div>
 
+{% include "_study.html" %}
+{% if not panel or summary %}
 <section class="experiment-overview-card mb-4">
   <div>
     <p class="eyebrow">EXPERIMENT OVERVIEW</p>
@@ -185,4 +187,7 @@
     </section>
   </div>
 </div>
+{% else %}
+<p class="muted">The dashboard runs Isolation Forest on eligible monthly bills. The separate CSV experiment has no saved results.</p>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,31 @@
+<div class="power-grid" id="saving-plan">
+<section>
+<p class="eyebrow">SAVINGS LAB · BILL #{{ latest.id }}</p>
+<h2>Appliance simulator</h2>
+<p class="small">Test a shorter daily schedule. Presets are examples. Enter your appliance’s average running watts for a closer estimate.</p>
+<form id="appliance" class="device-grid" onsubmit="return false">
+<label>Appliance<select class="form-select" name="preset">
+<option value="75">Ceiling fan</option><option value="1200">AC</option><option value="10">LED lamp</option><option value="100">Television</option><option value="">Custom</option></select></label>
+<label>Watts<input class="form-control" name="watts" type="number" min="1" max="50000" value="75" required></label>
+<label>Quantity<input class="form-control" name="qty" type="number" min="1" max="100" value="2" required></label>
+<label>Hours/day<input class="form-control" name="hours" type="number" step="any" min="0" max="24" value="8" required></label>
+<label>New hours/day<input class="form-control" name="planned" type="number" step="any" min="0" max="24" value="6" required></label>
+<button class="btn btn-outline-primary" type="reset">Reset</button>
+</form>
+<div id="device-result" aria-live="polite" class="device-result"></div>
+<small>Energy = watts × quantity × hours × days ÷ 1,000. This scenario runs independently of the forecast slider.</small>
+</section>
+<section class="sun">
+<p class="eyebrow">ISOLATION FOREST · {{ period or 'Undated' }}</p>
+{% if plan.skip %}<h2>Usage check unavailable</h2><p>{{ plan.skip }}</p>
+{% else %}
+<h2 class="{{ 'text-warning-emphasis' if plan.flagged else 'text-success' }}">{{ 'Unusual pattern · review usage' if plan.flagged else 'Within the reference range' }}</h2>
+<p><b>{{ number(rate) }} kWh/day</b> · {{ plan.comparison or 'Usage level only' }}</p>
+<div class="forest-bar" aria-hidden="true"><i style="width:{{ plan.score*100 }}%"></i><b style="left:{{ plan.cutoff*100 }}%"></b></div>
+<small>Score {{ '%.4f'|format(plan.score) }} · Review above {{ '%.4f'|format(plan.cutoff) }}</small>
+<details><summary>How this check works</summary>
+<p>Higher scores mean rarer patterns among {{ plan.homes }} LUMS homes in {{ plan.cities }} cities. We used {{ plan.windows }} overlapping 30-day windows. The model compares daily averages{% if plan.comparison %} and their change from the previous month{% endif %}.</p>
+<p>The threshold marks the most unusual 5% of training examples. A separate check flagged {{ plan.test_flags }} of {{ plan.held }} windows from six held-out homes. There are no confirmed anomaly labels. A flag alone cannot establish a billing error.</p></details>
+{% endif %}
+{% for item in plan.advice %}<p class="power-tip">{{ item }}</p>{% endfor %}
+</section></div>

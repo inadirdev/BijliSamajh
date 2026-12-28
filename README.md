@@ -8,7 +8,7 @@ BijliSamajh is a local, consumer-side prototype for reviewing electricity bills,
 - Review extracted suggestions or manually enter billing month, reading date, and due date; records remain unverified until explicitly confirmed.
 - View a bill explanation, saved history, units/day comparisons, meter intervals, target progress, warnings and a dashboard chart.
 - Register and log in with Werkzeug-hashed passwords; household bills, meter readings and preferences are isolated by account.
-- Export a verified-bill PDF report and use Bijli Dost AI, a local rule-based bill explanation helper.
+- Export a verified-bill PDF report and use Bijli Dost AI, a multilingual local assistant.
 - Open the floating, account-scoped Bijli Dost AI assistant from signed-in pages; messages are processed locally and are not saved to the server.
 - View a protected, read-only SQLite monitor when an account is explicitly allowlisted.
 - View saved ML experiment results without training a model during web requests.
@@ -67,12 +67,25 @@ With the project's virtual environment activated, run the command above or use `
 3. Open its analysis and download the PDF report; upload a second bill to compare periods in History.
 4. Add dated cumulative meter readings and set an optional target.
 5. Review rule-based alerts and adjust in-app alert preferences under Account settings.
-6. Ask Bijli Dost AI about bill terms, the review flow, verified bills, daily use, amounts, comparisons, tracker values or warnings. It is a local rule-based helper, not an LLM.
+6. Ask Bijli Dost AI about bill terms, the review flow, verified bills, daily use, amounts, comparisons, tracker values or warnings. Local Qwen explanations are optional.
 7. Open ML Experiment for saved output, if available, then sign out and log back in.
 
 ## Assistant privacy and behavior
 
-Bijli Dost AI uses a local rule-based provider and verified, account-scoped bill and meter data. It can explain usage/day, compare periods, summarize meter inconsistencies and rule alerts, explain extraction/review fields, describe saved ML experiment results, and provide general saving suggestions. It does not modify bills, send records to an external service, or claim that an LLM is connected. The provider interface is isolated under `services/` so a future external provider can be added only with explicit configuration and user consent. Chat history is held in the current browser tab's `sessionStorage`; it is not written to SQLite or sent to the server as conversation history.
+Bijli Dost runs Qwen2.5 1.5B Instruct locally through the Windows x64 llama.cpp CPU build (Python 3.12). Python calculates bill figures and Qwen uses constrained decoding to select a relevant explanation from reviewed multilingual responses. Choose English, Urdu or Roman Urdu, or let the app infer the language. The response label distinguishes generated answers from rules. Verify suggestions against the original bill. The small model can misclassify a question. Only supported response choices are accepted. The model cannot supply monetary amounts.
+
+Use **Ask Bijli Dost** on a dashboard bill or choose a record in the assistant page. Only confirmed records from the signed-in account are eligible. The chat endpoint accepts question, language (auto, en, ur, roman) and optional bill_id. Each question stands alone. The widget stores recent messages in the browser tab, scoped by account and selection. Use New chat to clear this history. No remote inference or API key is needed.
+
+### Local model setup for another Windows computer
+
+Run these commands from the repository root after the usual Python setup.
+
+```powershell
+.\setup_bijli_model.ps1
+```
+
+The script downloads the [official Qwen GGUF model](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) into instance and checks its SHA-256 against the publisher metadata. The weights are excluded from Git. First use may take longer while the model loads. Inference is serialized per process. A temporary local prompt file is removed after each request. Without weights or the optional CPU runtime the app provides a multilingual calculated summary and rule-based advice. Tests default to offline summaries. Set LOCAL_LLM to True in the Flask test config for an inference smoke test.
+
 
 ## Database information and monitoring
 
@@ -140,5 +153,28 @@ The ML experiment is separate from bill parsing and rule checks. Saved summaries
 - OCR can misread digits, punctuation and dates. Human review is required.
 - Meter readings are entered manually and cannot identify appliance-level usage.
 - There is no live utility connection, payment or complaint feature, or proof of bill correctness.
-- Bijli Dost AI is rule-based. No external LLM, email or SMS notification service is configured.
+- Bijli Dost AI uses local inference with a rules fallback. No external LLM, email or SMS notification service is configured.
 - ML results depend on the selected dataset and do not establish household-specific anomaly accuracy.
+
+## Phase 5 household forecasting
+
+The dashboard and ML Experiment page read reports/ml_results/panel/results.json. Open the LUMS research section and choose a city and evaluation group. The single-household pilot is available separately.
+
+To rebuild from the six local city folders, run these commands in the project virtual environment.
+
+```powershell
+python -m modules.ml.clean_panel
+python -m modules.ml.train_panel
+```
+
+The local data/processed/rewdp folder holds audit.csv, hourly.csv, prediction files, household scores and the three final model files. The source CSVs remain unchanged. Only aggregate results are used by Flask. See [the study notes](reports/ml_results/panel/README.md) for assumptions and limitations.
+
+## Personal 30-day outlook
+
+Run `python -m modules.ml.monthly` after building the hourly panel to reproduce models/monthly_ridge.json. Flask reads these numeric coefficients. No model fitting runs during a web request.
+
+The training target is the total kWh in a 30-day window. Each day needs at least 22 hourly observations. Average observed kW multiplied by 24 estimates the day's energy. Windows start weekly, require 30 complete days before and after the boundary, and simulate day 0, 7, 14 and 21 readings. Ridge learns a seasonal correction to a blend of recent daily use and meter pace. The evaluation excludes two homes per city from fitting. Overlapping windows are correlated. The final fit uses all eligible homes. The day-14 switch was chosen from this benchmark and has no independent test score.
+
+The dashboard forecasts the 30 days after the selected reading or period end. Month-end and prior period length assumptions are displayed. For meter updates use one consistent cumulative register with the same opening value and date. A meter-only cycle uses the configured end date minus 30 days. Incomplete or decreasing sequences cannot determine a reliable meter pace. From day 14 use simple observed pace when available. The slider affects remaining energy only.
+
+The rupee scenario multiplies predicted energy by the median effective cost of up to three comparable bills excluding recorded arrears. It does not calculate future tariff changes, slab rates or taxes. For net metering, project imports at the prior daily pace and show past median payable as a budget reference. No solar credit or household load is inferred. All outlooks are estimates and do not modify bill records.

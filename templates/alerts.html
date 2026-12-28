@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Alerts{% endblock %}
 {% block content %}
-<div class="page-intro"><p class="eyebrow">EXPLAINABLE RULE CHECKS</p><h1>Alerts and things to review</h1><p>These checks use your confirmed bill values and manually entered meter readings. They are prompts to investigate, not proof of an incorrect bill or meter fault.</p></div>
+<div class="page-intro"><p class="eyebrow">ACCOUNT CHECKS</p><h1>Alerts</h1><p>These checks use your confirmed bill values and manually entered meter readings. They are prompts to investigate, not proof of an incorrect bill or meter fault.</p></div>
 {% if alerts %}
 <section class="surface-card">
-  <div class="alert-list">
+  <div class="record-filter" hidden><input class="form-control" type="search" aria-label="Search alerts by issue or source" placeholder="Search alerts by issue or source"><output aria-live="polite"></output></div><div class="alert-list">
     {% for item in alerts %}
-    <article class="warning-card">
+    <article data-record class="warning-card">
       <span class="warning-dot severity-{{ item.severity }}" aria-hidden="true"></span>
       <div class="flex-grow-1">
         <div class="d-flex flex-wrap justify-content-between gap-2"><strong>{{ item.code.replace('_', ' ')|title }}</strong><span class="badge text-bg-light">{{ item.severity|title }}</span></div>
         <p>{{ item.message }}</p>
         <small class="muted">{{ item.source }}</small>
-        <details class="mt-2"><summary>Evidence</summary><code>{{ item.evidence }}</code></details>
+        <details class="mt-2"><summary>Evidence</summary>{% if item.evidence is mapping %}{% for key,value in item.evidence.items() %}<div class="cost-row">{{ key|replace('_',' ')|capitalize }} · {{ value }}</div>{% endfor %}{% else %}{{ item.evidence }}{% endif %}</details>
         {% if item.bill_id %}<a class="d-inline-block mt-2" href="{{ url_for('bill_analysis', bill_id=item.bill_id) }}">Open bill analysis</a>{% endif %}
       </div>
     </article>
@@ -20,6 +20,6 @@
   </div>
 </section>
 {% else %}
-<section class="empty-state"><div class="empty-icon" aria-hidden="true">✓</div><h2>No alerts to review</h2><p>Warnings will appear here when the saved bill or meter values trigger one of the documented checks. No bills or readings are fabricated for this page.</p><div class="d-flex flex-wrap justify-content-center gap-2"><a class="btn btn-primary" href="{{ url_for('upload') }}">Upload a bill</a><a class="btn btn-outline-primary" href="{{ url_for('tracker') }}">Open meter tracker</a></div></section>
+<section class="empty-state"><div class="empty-icon" aria-hidden="true">✓</div><h2>No alerts to review</h2><p>Warnings will appear here when the saved bill or meter values trigger one of the documented checks.</p><div class="d-flex flex-wrap justify-content-center gap-2"><a class="btn btn-primary" href="{{ url_for('upload') }}">Upload a bill</a><a class="btn btn-outline-primary" href="{{ url_for('tracker') }}">Open meter tracker</a></div></section>
 {% endif %}
 {% endblock %}

@@ -1,11 +1,20 @@
 {% extends "base.html" %}
 {% block title %}Upload a bill{% endblock %}
 {% block content %}
-<div class="page-intro"><p class="eyebrow">BILL PROCESSING</p><h1>Upload an electricity bill</h1><p>Upload a PDF or a clear bill image. Selectable PDF text is read first; scanned PDFs and images use Tesseract OCR.</p></div>
-<section class="surface-card form-card">
+<div class="page-intro"><p class="eyebrow">BILL PROCESSING</p><h1>Upload an electricity bill</h1><p>Choose a PDF or a clear photo. You can check each reading and charge before saving.</p></div>
+<div class="intake"><section class="surface-card form-card">
   <form id="bill-upload-form" method="post" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{ csrf_token_value }}">
-    <label class="form-label d-block" for="bill_pdf">Bill file</label>
+    <div class="provider-pick">
+      <div><label class="form-label" for="provider">Electricity provider</label>
+      <select name="provider" id="provider" class="form-select" aria-describedby="provider-tip">
+        <option value="">Detect automatically</option>
+        {% for code, name in [('lesco','LESCO'),('mepco','MEPCO'),('iesco','IESCO'),('fesco','FESCO'),('k_electric','K-Electric')] %}
+        <option value="{{ code }}">{{ name }}</option>
+        {% endfor %}
+      </select></div>
+      <small id="provider-tip">LESCO, MEPCO, IESCO, FESCO and K-Electric<br>Keep the company name visible or select it here.</small>
+    </div>
     <label class="upload-dropzone" id="upload-dropzone" for="bill_pdf">
       <input id="bill_pdf" name="bill_pdf" type="file" accept="application/pdf,.pdf,image/png,.png,image/jpeg,.jpg,.jpeg,image/webp,.webp,image/tiff,.tif,.tiff" required aria-describedby="upload-help upload-status">
       <span class="upload-icon" aria-hidden="true">↑</span>
@@ -21,6 +30,12 @@
     </div>
   </form>
 </section>
-<div class="notice-box mt-4"><strong>Your review matters.</strong> Extraction may be incomplete or uncertain. No extracted value is treated as verified until you check and confirm it.</div>
+<aside class="surface-card intake-side">
+<p class="eyebrow">Bill reader</p><h2>From file to insights</h2>
+<ol><li><b>Choose a bill</b><p>Include the provider name, meter readings and history table.</p></li>
+<li><b>Review the results</b><p>Check highlighted values against your original and correct any errors.</p></li>
+<li><b>Explore your dashboard</b><p>Confirm the bill to see charts and a personalized outlook.</p></li></ol>
+<button class="btn btn-outline-primary" type="button" hidden id="file-clear">Remove file</button>
+</aside></div>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='js/upload.js') }}"></script>{% endblock %}

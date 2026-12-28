@@ -12,7 +12,25 @@ document.addEventListener("DOMContentLoaded", () => {
   const availability = document.getElementById("assistantAvailability");
   if (!widget || !launcher || !panel || !messages || !form || !input || !sendButton) return;
 
-  const storageKey = "bijlisamajh-chat-history";
+  const language = document.getElementById("assistantLanguage");
+  const storageKey = "bijlisamajh-chat-history:" + widget.dataset.account + ":" + widget.dataset.bill;
+  const topics = {
+    en: ['How much electricity did I use?', 'Explain my charges', 'Explain solar imports', 'How can I save energy?'],
+    ur: ['میں نے کتنی بجلی استعمال کی؟','میرے بل کے چارجز سمجھائیں','گرڈ سے کتنی بجلی لی؟','بجلی کیسے بچاؤں؟'],
+    roman: ['Maine kitni bijli istemaal ki?', 'Mere charges samjhao', 'Grid se kitni bijli li?', 'Bijli kaise bachaun?']
+  };
+  function syncLanguage() {
+    const choices = topics[language.value] || topics.en;
+    suggestions.querySelectorAll('[data-question]').forEach((button,i) => {
+      button.dataset.question = choices[i];
+      button.textContent = choices[i];
+      button.dir = 'auto';
+    });
+    input.placeholder = language.value === 'ur' ? 'اپنا سوال لکھیں' :
+      language.value === 'roman' ? 'Apna sawaal likhein' : 'Ask about your bill';
+  }
+  language.onchange = syncLanguage;
+  syncLanguage();
   const csrfMeta = document.querySelector('meta[name="csrf-token"]');
   const csrfToken = csrfMeta ? csrfMeta.content : "";
   let history = [];
@@ -36,6 +54,7 @@ document.addEventListener("DOMContentLoaded", () => {
     article.className = `chat-message chat-message-${role}${isError ? " chat-message-error" : ""}`;
     if (isError) article.setAttribute("role", "alert");
     const content = document.createElement("p");
+    content.dir = "auto";
     content.textContent = text;
     const time = document.createElement("time");
     time.dateTime = timestamp;
@@ -53,7 +72,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const showWelcome = () => addMessage(
     "assistant",
-    "Hi, I'm Bijli Dost AI. I can explain bill terms and the review screen, and help interpret your verified usage, comparisons, meter readings, and alerts. I use local records only; I cannot access utility systems or verify official overbilling.",
+    "Ask about this bill in English, Urdu or Roman Urdu. I use confirmed records and cannot verify utility charges.",
     new Date().toISOString(),
     false,
     false,
@@ -89,6 +108,10 @@ document.addEventListener("DOMContentLoaded", () => {
     else launcher.focus();
   };
   launcher.addEventListener("click", () => setOpen(panel.hidden));
+  document.querySelectorAll("[data-ask-dost]").forEach(button => button.onclick = () => {
+    setOpen(true);
+    input.value = "Explain this bill and suggest how to reduce my usage.";
+  });
   closeButton.addEventListener("click", () => setOpen(false));
   newChatButton.addEventListener("click", () => {
     history = [];
@@ -120,6 +143,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const question = rawText.trim();
     if (!question || pending) return;
     pending = true;
+    newChatButton.disabled = true;
     sendButton.disabled = true;
     addMessage("user", question);
     input.value = "";
@@ -131,7 +155,7 @@ document.addEventListener("DOMContentLoaded", () => {
           "Content-Type": "application/json",
           "X-CSRF-Token": csrfToken,
         },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question, language: language.value, bill_id: widget.dataset.bill }),
       });
       const result = await response.json();
       typing.remove();
@@ -144,12 +168,13 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
       if (result.status && availability) availability.textContent = result.status.label;
-      addMessage("assistant", result.answer, result.timestamp || new Date().toISOString());
+      addMessage("assistant", result.answer + "\n\n" + result.status.label, result.timestamp || new Date().toISOString());
     } catch (_error) {
       typing.remove();
       addMessage("assistant", "The local assistant is temporarily unavailable. Check your connection to this app and try again.", new Date().toISOString(), true, false);
     } finally {
       pending = false;
+      newChatButton.disabled = false;
       sendButton.disabled = false;
       input.focus();
     }

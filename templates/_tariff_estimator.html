@@ -1,0 +1,35 @@
+<section class="tariff-card" id="bill-estimator">
+<div class="tariff-heading"><div><p class="eyebrow">PHASE 8 · TARIFF ESTIMATE</p><h2>Estimate a monthly bill</h2>
+<p class="muted">Starts from this bill’s monthly forecast or imported registers. Adjust the tariff and month specific charges to match your account.</p></div>
+<span class="tariff-chip">PKR · Residential</span></div>
+{% set regs = latest.registers or {} %}
+<form id="tariff-form" class="tariff-inputs" data-actual="{{ latest.payable_amount if latest.payable_amount is not none else '' }}" onsubmit="return false">
+<label>Billing month<select class="form-select" name="billing_month"><option value="2026-12" selected>December 2026</option><option value="2027-01">January 2027</option><option value="2027-02">February 2027</option><option value="other">Other month</option></select></label>
+<label>Monthly units (kWh)<input class="form-control" name="units" type="number" min="0" max="100000" step="any" value="{{ outlook.total if outlook and outlook.total is not none and not outlook.grid else (latest.reported_units if latest.reported_units is not none else 0) }}" required></label>
+<label>Tariff category<select class="form-select" name="profile">
+<option value="unprotected" {{ 'selected' if latest.get('consumer_category') != 'Protected' and not regs and not ('T' in (latest.tariff_label or '')) }}>Unprotected residential</option>
+<option value="protected" {{ 'selected' if latest.get('consumer_category') == 'Protected' and not regs }}>Protected residential</option><option value="lifeline">Lifeline</option>
+<option value="tou" {{ 'selected' if regs or 'T' in (latest.tariff_label or '') }}>Time of use (5 kW+)</option></select></label>
+<label>Sanctioned load (kW)<input class="form-control" name="load_kw" type="number" min="0" max="100" step="any" value="{{ 5 if regs or 'T' in (latest.tariff_label or '') else 2 }}"></label>
+<label>Peak imports (kWh)<input class="form-control" name="peak_units" type="number" min="0" max="100000" value="{{ regs.get('peak', 0) }}"></label>
+<label>Off-peak imports (kWh)<input class="form-control" name="offpeak_units" type="number" min="0" max="100000" value="{{ regs.get('offpeak', 0) }}"></label>
+<label>Maximum demand (kW, TOU only)<input class="form-control" name="mdi_kw" type="number" min="0" max="100" step="any" value="0"></label>
+<label>Fuel adjustment (Rs/kWh)<input class="form-control" name="fca_per_unit" type="number" step="any" min="-100" max="100" value="2.86"></label>
+<label>Quarterly adjustment (Rs/kWh)<input class="form-control" name="qta_per_unit" type="number" step="any" min="-100" max="100" value="1.1948"></label>
+<label>GST (%)<input class="form-control" name="gst_rate" type="number" min="0" max="100" step="any" value="18"></label>
+<label>Electricity duty (%)<input class="form-control" name="duty_rate" type="number" min="0" max="100" step="any" value="0"></label>
+<label>Other taxable charges (Rs)<input class="form-control" name="other_charges" type="number" min="0" max="1000000" step="any" value="0"></label>
+<label class="solar-check"><input name="gst_on_adjustments" type="checkbox"> Include fixed charges and adjustments in GST base</label>
+<label class="solar-check"><input name="prepaid" type="checkbox"> Prepaid meter</label>
+<label class="solar-check"><input name="solar" type="checkbox" {{ 'checked' if regs }}> Include solar export credit</label>
+<label>Exported units (kWh)<input class="form-control" name="export_units" type="number" min="0" max="100000" value="{{ regs.get('exported', 0) }}"></label>
+<label>Export credit rate (Rs/kWh)<input class="form-control" name="export_rate" type="number" min="0" max="1000" step="any" value="0"></label>
+</form>
+<div id="tariff-result" class="tariff-result" aria-live="polite"></div>
+{% if latest.payable_amount is not none %}
+<details class="tariff-actual"><summary>Compare with selected bill · {{ money(latest.payable_amount) }}</summary>
+<p>Saved amount from bill #{{ latest.id }}. The estimate recalculates the projected or entered units using the schedule below.</p>
+{% if latest.charges %}<div class="tariff-lines">{% for key,value in latest.charges.items() %}<div><span>{{ key|replace('_',' ')|title }}</span><b>Rs. {{ value|float|round(2) }}</b></div>{% endfor %}</div>{% endif %}
+</details>{% endif %}
+<p class="tariff-foot">Reference rates use NEPRA SRO 279(I)/2026 (12 Feb 2026), GoP applicable uniform residential schedule. Slab rates apply to all units in the selected slab. Select the category printed on your bill; protected and lifeline eligibility is not inferred. For bills dated Dec 2026–Feb 2027, the defaults use NEPRA’s Rs 2.86/kWh forward-looking fuel adjustment and Rs 1.1948/kWh quarterly adjustment. Lifeline and prepaid consumers are exempt from both. For other months, update both inputs from the relevant bill or NEPRA decision. GST defaults to 18% of energy charges and other taxable charges; fixed charges and adjustments are excluded unless selected. Electricity duty defaults to zero. Tax treatment varies by bill and account, so these remain editable estimate assumptions, not an official bill. Minimum charges, income tax, late payment surcharge and unentered levies are excluded. Solar export credit is user-entered because settlement depends on the connection’s agreement; it is capped at gross charges and does not represent a cash payout or carry-forward balance. <a href="https://nepra.org.pk/tariff/Tariff/Notifications/2026/02%20Feb/S.R.O.%20279%281%292026%20dated%2012-02-2026.pdf" target="_blank" rel="noopener">NEPRA residential tariff schedule</a> · <a href="https://nepra.org.pk/tariff/Tariff/Notifications/2026/12%20Dec/SRO2353%28I%292026%20FFCA%20XWDISCOs%20Oct-2026%20to%20Dec-2026%20Dated%2008-12-2026.PDF" target="_blank" rel="noopener">Dec–Feb fuel adjustment</a> · <a href="https://nepra.org.pk/tariff/Tariff/Notifications/2026/12%20Dec/SRO%202356%28I%29-2026%20Dated%2009-12-2026.pdf" target="_blank" rel="noopener">Dec–Feb quarterly adjustment</a>.</p>
+</section>
