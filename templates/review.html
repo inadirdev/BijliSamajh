@@ -16,62 +16,49 @@
 {% endmacro %}
 {% block title %}Bill Review{% endblock %}
 {% block content %}
-<div class="page-intro review-page-intro">
-  <p class="eyebrow">BILL PROCESSING</p>
-  <h1>Bill Review</h1>
-  <p>Check extracted suggestions against the original bill. Add missing details only when they are visible, then confirm before saving.</p>
-</div>
-
-<section class="review-verification-card mb-4" aria-label="Verification status">
-  <div>
-    <p class="eyebrow">VERIFICATION STATUS</p>
-    <h2>{% if bill.verified %}User-confirmed{% else %}Not verified{% endif %}</h2>
-    <p class="mb-0">{% if bill.verified %}This record was explicitly confirmed by the user.{% else %}Extracted information is not user-confirmed until the confirmation box is checked and the bill is saved.{% endif %}</p>
+<header class="check-head">
+  <div><p class="eyebrow">{{ bill.get('provider_name') or 'Provider unconfirmed' }}{% if 'net_metering' in (bill.provider_format or '') %} / Net metering{% endif %} · {{ extraction.extraction_metadata.method|replace('_',' ')|upper }}</p>
+    <h1>Bill Review</h1>
+    <span class="check-state">Not verified</span>
   </div>
-  <span class="review-status-badge{% if bill.verified %} review-category-user_confirmed{% endif %}">{% if bill.verified %}Confirmed{% else %}Requires review{% endif %}</span>
-</section>
-
-<section class="review-summary-grid mb-4" aria-label="Bill field classification counts">
-  {% for category, label, description in [
-    ("extracted", "Extracted fields", "Detected suggestions to check"),
-    ("uncertain", "Uncertain fields", "Evidence is inconclusive"),
-    ("missing", "Missing fields", "No value detected"),
-    ("user_confirmed", "User-confirmed fields", "Explicitly confirmed saved values")
-  ] %}
-  <article class="review-count-card review-count-{{ category }}" data-category="{{ category }}" data-field-count="{{ field_counts[category] }}">
-    <span>{{ label }}</span>
-    <strong>{{ field_counts[category] }}</strong>
-    <small>{{ description }}</small>
-  </article>
+  <div class="check-amount"><span>Payable amount</span>
+    <strong id="live-payable">{{ 'Rs. {:,.2f}'.format(bill.payable_amount) if bill.payable_amount is not none else 'Not detected' }}</strong>
+    <small id="live-match">Check the amount against your bill</small>
+  </div>
+</header>
+<div class="check-strip" aria-label="Original extraction summary">
+  {% for category,label in [('extracted','Extracted'),('uncertain','Uncertain in source'),('missing','Missing in source'),('user_confirmed','Confirmed')] %}
+  <span data-category="{{ category }}" data-field-count="{{ field_counts[category] }}"><b>{{ field_counts[category] }}</b> {{ label }}</span>
   {% endfor %}
-</section>
-<p class="review-count-note">Counts classify each bill field once, using the bill record and extraction evidence. Values entered here are not user-confirmed until saved.</p>
-
-{% if extraction.errors %}
-<div class="alert alert-warning" role="status">{% for error in extraction.errors %}<div>{{ error }}</div>{% endfor %}</div>
-{% endif %}
-
-{% set payable = review_fields_by_name["payable_amount"] %}
-<section class="review-payable-card mb-4" aria-label="Payable amount summary">
-  <div>
-    <p class="eyebrow">PAYABLE AMOUNT</p>
-    <h2>
-      {% if payable.value is not none %}
-        Rs. {{ "%.2f"|format(payable.value) }}
-      {% elif payable.category == "uncertain" %}
-        <span class="review-value-badge review-value-uncertain">Not determined</span>
-      {% else %}
-        <span class="review-value-badge review-value-missing">Not detected</span>
-      {% endif %}
-    </h2>
-    <p class="mb-0">{% if payable.category == "extracted" %}Extracted suggestion; confirm it against the bill.{% elif payable.category == "user_confirmed" %}User-confirmed value.{% else %}Enter this amount only if it is printed on the bill.{% endif %}</p>
-  </div>
-  <span class="review-category-badge review-category-{{ payable.category }}">{{ payable.category_label }}</span>
-</section>
-
+  <span><b>{{ bill.get('charges', {})|length }}</b> Charge lines</span>
+</div>
+<nav class="check-nav" aria-label="Review shortcuts">
+  <a href="#dates">Dates</a><a href="#usage">Meter</a><a href="#tariff_label">Tariff</a><a href="#charge-title">Charges</a>
+  {% if bill.get("printed_history") %}<a href="#printed-history">History</a>{% endif %}
+  <a href="#sources">Evidence</a><a href="#save-bill">Confirm</a>
+  <output id="field-count"></output>
+  <button type="button" id="next-check">Next blank field &darr;</button>
+</nav>
+{% if not bill.get('provider_name') %}<p class="alert alert-info">The provider could not be identified reliably. Check the suggested fields or <a href="{{ url_for('upload') }}">upload again with a provider selected</a>.</p>{% endif %}
+{% if extraction.errors %}<div class="alert alert-warning" role="status">{% for error in extraction.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+{% if session.preview_key %}{% include "_preview.html" %}{% endif %}
 <form method="post" action="{{ url_for('confirm_bill') }}" class="review-form">
+  {% if session.preview_key %}<input type="hidden" name="preview_key" value="{{ session.preview_key }}">{% endif %}
+  {% set meters = extraction.extraction_metadata.get('registers', {}) %}
+  {% if meters %}
+  <section class="surface-card mb-4">
+    <p class="eyebrow">LESCO / NET METERING</p>
+    <h2>Import and export registers</h2>
+    <div class="register-strip">
+    {% for key, label in [('offpeak','Off-peak import'),('peak','Peak import'),('exported','Off-peak export')] %}
+    {% if key in meters %}<label style="flex:1;min-width:115px">{{ label }} (kWh)<input class="form-control" type="number" min="0" step="0.001" data-register id="{{ key }}" name="solar_{{ key }}" value="{{ register_values[key] }}"></label>{% endif %}
+    {% endfor %}
+    </div>
+    <p class="scope-note mb-0"><strong id="import-total"></strong> Confirm these registers to save them to your dashboard. Grid imports exclude solar used directly at home. The meter difference below covers off-peak imports only.</p>
+  </section>
+  {% endif %}
   <input type="hidden" name="csrf_token" value="{{ csrf_token_value }}">
-  <section class="surface-card review-section-card mb-4">
+  <section id="dates" class="surface-card review-section-card mb-4">
     <header class="review-section-heading">
       <div><p class="eyebrow">BILL PERIOD</p><h2>Dates and billing period</h2></div>
       <span class="review-section-number">01</span>
@@ -122,7 +109,9 @@
     </div>
   </section>
 
-  <section class="surface-card review-section-card mb-4">
+  {% set scoped = 'offpeak' in meters %}
+  {% set automatic = bill.get("reported_units") is none and (scoped or (not meters and 'net_metering' not in (bill.provider_format or ''))) and session.get('bill_review_values', {}).get('unit_mode','auto') == 'auto' %}
+  <section id="usage" class="surface-card review-section-card mb-4">
     <header class="review-section-heading">
       <div><p class="eyebrow">USAGE AND METER</p><h2>Meter readings and usage</h2></div>
       <span class="review-section-number">02</span>
@@ -130,23 +119,26 @@
     <div class="row g-3">
       <div class="col-md-6">
         <div class="review-input-card">
-          <label class="form-label" for="previous_reading">Previous meter reading</label>
+          <label class="form-label" for="previous_reading">Previous meter reading{% if meters %} (off-peak){% endif %}</label>
           <input class="form-control" id="previous_reading" name="previous_reading" type="number" min="0" step="any" value="{{ review_values.get('previous_reading') if review_values.get('previous_reading') is not none else '' }}">
           {{ field_status("previous_reading") }}
         </div>
       </div>
       <div class="col-md-6">
         <div class="review-input-card">
-          <label class="form-label" for="current_reading">Current meter reading</label>
+          <label class="form-label" for="current_reading">Current meter reading{% if meters %} (off-peak){% endif %}</label>
           <input class="form-control" id="current_reading" name="current_reading" type="number" min="0" step="any" value="{{ review_values.get('current_reading') if review_values.get('current_reading') is not none else '' }}">
           {{ field_status("current_reading") }}
         </div>
       </div>
       <div class="col-md-6">
         <div class="review-input-card">
-          <label class="form-label" for="reported_units">Reported units</label>
-          <input class="form-control" id="reported_units" name="reported_units" type="number" min="0" step="any" value="{{ review_values.get('reported_units') if review_values.get('reported_units') is not none else '' }}">
-          {{ field_status("reported_units") }}
+          <label class="form-label" for="reported_units">Reported units{% if scoped and automatic %} (off-peak){% endif %}</label>
+          <input class="form-control" id="reported_units" name="{{ 'meter_delta' if scoped and automatic else 'reported_units' }}" {{ 'readonly' if scoped and automatic }} type="number" min="0" step="any" value="{{ review_values.get('reported_units') if review_values.get('reported_units') is not none else '' }}">
+          <input type="hidden" name="unit_mode" value="{{ 'auto' if automatic else 'manual' }}">
+          <output id="meter-math" aria-live="polite"></output>
+          {% if not automatic %}{{ field_status("reported_units") }}{% endif %}
+          {% if automatic and not scoped %}<button class="restore-units" type="button" hidden>Use meter difference</button>{% endif %}
         </div>
       </div>
       <div class="col-md-6">
@@ -176,19 +168,23 @@
   </section>
 
   {% set confidence_note = extraction.extraction_metadata.confidence_note or "Confidence labels are rule-based indicators, not calibrated OCR accuracy." %}
-  <section class="surface-card review-evidence-card mb-4">
-    <header class="review-section-heading">
-      <div><p class="eyebrow">FIELD-BY-FIELD REVIEW</p><h2>Extraction evidence</h2></div>
-      <span class="review-section-number">04</span>
-    </header>
-    <p class="review-confidence-note">{{ confidence_note }}</p>
+{% if bill.get('subsidy_rs') is not none %}
+<aside class="alert alert-info">
+  <strong>Energy after subsidy</strong>
+  <div>Rs {{ bill.gross_energy_rs }} &minus; Rs {{ bill.subsidy_rs }} subsidy = Rs {{ bill.charges.energy }}</div>
+  The electricity charge already includes this deduction.
+</aside>
+{% endif %}
+{% include "_charges.html" %}
+  {% include "_history_review.html" %}
+  <details id="sources" class="surface-card review-evidence-card mb-4"><summary>Extraction evidence &middot; {{ review_field_rows|length }} fields</summary><p class="review-confidence-note">{{ confidence_note }}</p>
     <div class="table-responsive">
       <table class="table review-evidence-table align-middle mb-0">
         <thead><tr><th scope="col">Field</th><th scope="col">Extracted value</th><th scope="col">Classification</th><th scope="col">Confidence</th><th scope="col">Extraction explanation</th><th scope="col">Confirmation</th></tr></thead>
         <tbody>
           {% for row in review_field_rows %}
           <tr data-field="{{ row.field }}" data-category="{{ row.category }}">
-            <th scope="row">{{ row.label }}</th>
+            <th scope="row"><a href="#{{ row.field }}">{{ row.label }}</a></th>
             <td>
               {% if row.value is not none %}
                 {% if row.field == "payable_amount" %}Rs. {{ "%.2f"|format(row.value) }}{% else %}{{ row.value }}{% endif %}
@@ -199,7 +195,7 @@
               {% endif %}
             </td>
             <td><span class="review-category-badge review-category-{{ row.category }}">{{ row.category_label }}</span></td>
-            <td><span class="review-confidence-label">{{ row.confidence }}</span></td>
+            <td><span class="review-confidence-label">Confidence &middot; {{ row.confidence }}</span></td>
             <td>{{ row.reason }}</td>
             <td>{% if row.requires_confirmation %}<span class="review-confirmation-required">Required before saving</span>{% else %}<span class="review-confirmation-complete">Confirmed</span>{% endif %}</td>
           </tr>
@@ -207,7 +203,7 @@
         </tbody>
       </table>
     </div>
-  </section>
+  </details>
 
   <details class="review-technical-details mb-4">
     <summary>Technical extraction details</summary>
@@ -222,7 +218,7 @@
     {% endif %}
   </details>
 
-  <section class="review-confirmation-card">
+  <section id="save-bill" class="review-confirmation-card">
     <header class="review-section-heading">
       <div><p class="eyebrow">FINAL CHECK</p><h2>Confirm and save</h2></div>
       <span class="review-section-number">05</span>
@@ -235,5 +231,6 @@
     <p class="form-text mt-2 mb-0">Confirmation records your review; it is not an official utility verification.</p>
     <button class="btn btn-primary mt-3" type="submit">Confirm and save bill</button>
   </section>
-</form>
+</form><script defer src="{{ url_for('static', filename='review-summary.js') }}"></script>
+{% if session.preview_key %}</div>{% endif %}
 {% endblock %}

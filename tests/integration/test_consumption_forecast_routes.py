@@ -45,7 +45,7 @@ def test_forecast_route_requires_authentication_and_renders_for_authorized_user(
     assert b"0.087060" in page.data
     assert b"forecast-chart" in page.data
     assert b"not a live forecast" in page.data
-    assert b"AI consumption forecast" in page.data
+    assert b"Forecast pilot" in page.data
 
 
 def test_existing_ml_results_route_remains_available(tmp_path):

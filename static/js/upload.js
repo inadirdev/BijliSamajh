@@ -10,6 +10,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const showFile = () => {
     const file = input.files[0];
+    document.getElementById("file-clear").hidden = !file;
+    dropzone.classList.toggle("file-ready", Boolean(file && file.size <= maxBytes && allowedExtensions.some(ext=>file.name.toLowerCase().endsWith(ext))));
     if (!file) {
       status.textContent = "No file selected";
       status.classList.remove("text-danger");
@@ -31,6 +33,11 @@ document.addEventListener("DOMContentLoaded", () => {
     return true;
   };
 
+  document.getElementById("file-clear").onclick = () => {
+    input.value = "";
+    showFile();
+    input.focus();
+  };
   input.addEventListener("change", showFile);
   ["dragenter", "dragover"].forEach((eventName) => {
     dropzone.addEventListener(eventName, (event) => {

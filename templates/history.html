@@ -13,10 +13,10 @@
     <input type="hidden" name="start_period" value="{{ start_period }}">
     <input type="hidden" name="end_period" value="{{ end_period }}">
     <div class="col-md-5"><label class="form-label" for="first_bill">First bill</label><select class="form-select" id="first_bill" name="first_bill" required>
-      <option value="">Select a bill</option>{% for bill in bills|reverse %}<option value="{{ bill.id }}"{% if first_bill == bill.id|string %} selected{% endif %}>{{ bill.billing_start or "Unknown start" }} – {{ bill.billing_end or "Unknown end" }}</option>{% endfor %}
+      <option value="">Select a bill</option>{% for bill in bills|reverse %}<option value="{{ bill.id }}"{% if first_bill == bill.id|string %} selected{% endif %}>{{ bill.billing_month or bill.billing_end or "Undated" }} · #{{ bill.id }}</option>{% endfor %}
     </select></div>
     <div class="col-md-5"><label class="form-label" for="second_bill">Compare with</label><select class="form-select" id="second_bill" name="second_bill" required>
-      <option value="">Select a bill</option>{% for bill in bills|reverse %}<option value="{{ bill.id }}"{% if second_bill == bill.id|string %} selected{% endif %}>{{ bill.billing_start or "Unknown start" }} – {{ bill.billing_end or "Unknown end" }}</option>{% endfor %}
+      <option value="">Select a bill</option>{% for bill in bills|reverse %}<option value="{{ bill.id }}"{% if second_bill == bill.id|string %} selected{% endif %}>{{ bill.billing_month or bill.billing_end or "Undated" }} · #{{ bill.id }}</option>{% endfor %}
     </select></div>
     <div class="col-md-2"><button class="btn btn-primary w-100" type="submit">Compare</button></div>
   </form>
@@ -30,8 +30,8 @@
     </div>
   </div>
   {% endif %}
-  <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Period</th><th>Days</th><th>Units</th><th>Units / day</th><th>Payable (Rs.)</th><th></th></tr></thead><tbody>
-  {% for bill in bills|reverse %}<tr><td>{{ bill.billing_start or "—" }} – {{ bill.billing_end or "—" }}</td><td>{{ bill.billing_days or "—" }}</td><td>{{ bill.reported_units if bill.reported_units is not none else "—" }}</td><td>{{ bill.units_per_day if bill.units_per_day is not none else "—" }}</td><td>{% if bill.payable_amount is not none %}{{ "%.2f"|format(bill.payable_amount) }}{% else %}—{% endif %}</td><td><a href="{{ url_for('bill_analysis', bill_id=bill.id) }}">Explain</a></td></tr>{% endfor %}
-  </tbody></table></div>{% else %}<div class="empty-state small-empty"><h2>No verified bills yet</h2><p>Upload a PDF and confirm the values to start your personal history.</p><a class="btn btn-primary" href="{{ url_for('upload') }}">Upload a bill</a></div>{% endif %}
+  <div class="record-filter" hidden><input class="form-control" type="search" aria-label="Search bills by date, number or amount" placeholder="Search bills by date, number or amount"><select class="form-select" id="sort-records" aria-label="Sort bill history"><option value="default">Original order</option><option value="amount">Highest payable</option><option value="units">Highest usage</option><option value="month">Newest month</option></select><output aria-live="polite"></output></div><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Period</th><th>Days</th><th>Units</th><th>Units / day</th><th>Payable (Rs.)</th><th></th></tr></thead><tbody>
+  {% for bill in bills|reverse %}<tr data-record data-month="{{ bill.billing_month or bill.billing_end or '' }}"><td><b>#{{ bill.id }}</b> · {{ bill.billing_month or "" }}{% if bill.billing_start or bill.billing_end %}<br>{{ bill.billing_start or "—" }} – {{ bill.billing_end or "—" }}{% endif %}</td><td>{{ bill.billing_days or "—" }}</td><td>{{ bill.reported_units if bill.reported_units is not none else "—" }}</td><td>{{ bill.units_per_day if bill.units_per_day is not none else "—" }}</td><td>{% if bill.payable_amount is not none %}{{ "%.2f"|format(bill.payable_amount) }}{% else %}—{% endif %}</td><td><a href="{{ url_for('bill_analysis', bill_id=bill.id) }}">Explain</a></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<div class="empty-state small-empty"><h2>{{ "No bills in this range" if start_period or end_period else "No verified bills yet" }}</h2>{% if start_period or end_period %}<a href="{{ url_for('history') }}">Clear dates</a>{% else %}<p>Upload and confirm a bill to start your history.</p>{% endif %}<a class="btn btn-primary" href="{{ url_for('upload') }}">Upload a bill</a></div>{% endif %}
 </section>
 {% endblock %}

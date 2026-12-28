@@ -1,0 +1,66 @@
+/* Shared workspace pages */
+.page-wrap:not([data-page=index]) .page-intro{max-width:78ch;margin-bottom:1.45rem}
+.page-intro>p:last-child{color:#56637e;line-height:1.6}
+.page-wrap:not([data-page=index]) :is(.surface-card,.metric-card,.review-confirmation-card){
+  border:1px solid #dfe4f1;border-radius:18px;box-shadow:0 5px 16px #25386b07;background:white
+}
+.page-wrap :is(.form-control,.form-select):focus{border-color:#707bea;box-shadow:0 0 0 4px #5966dd17}
+.page-wrap .table thead th{background:#f0f3fc;color:#42557a}
+.page-wrap .table tbody tr:hover{background:#f4f5ff}
+.page-wrap .table td,.statement-total,.tracker-summary{font-variant-numeric:tabular-nums}
+.page-wrap :is(.comparison-form,.explanation-grid>div,.tracker-summary>div,.statement-field,.review-input-card,.notice-box){
+  background:#f6f8fe;border-color:#dfe5f5;border-radius:12px
+}
+.page-wrap .comparison-form{padding:0 12px 16px;margin-inline:0}
+.page-wrap :is(.review-input-card,.statement-field):focus-within{background:#eff1ff;box-shadow:0 0 0 2px #7782ec}
+.page-wrap :is(.statement-total,.check-head,.proof .proof-tools),.assistant-panel-header{
+  background:linear-gradient(115deg,#192957,#414fc3);color:white
+}
+.page-wrap :is(.check-head,.statement-total) :is(.eyebrow,small,.muted,span:not(.check-state)){color:#e0e6ff}
+.page-wrap :is(.statement-tag,.review-section-number,.statement-badge,.check-nav a,.record-filter output){color:#3e4dbf}
+.page-wrap .statement-panel{border-top:3px solid #6772e7}
+.page-wrap .statement-line i:not(.credit){background:linear-gradient(90deg,#4351cf,#8590fa)}
+.page-wrap .statement-line{padding-block:10px}
+.bill-actions,.check-nav{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:1.1rem}
+.check-nav a,.page-wrap .question-chips button{background:#eceffd;border:1px solid #dae0fb;border-radius:10px;padding:.5rem .75rem;color:#3b47ac;font-weight:600}
+.check-nav a:hover,.page-wrap .question-chips button:hover{background:#dae0ff;text-decoration:none}
+#field-count,#question-count{font-size:.85rem;color:#52627e;margin-left:auto;font-variant-numeric:tabular-nums}
+#next-check,.page-wrap .upload-icon{background:#4755d5;color:white;border-color:#4755d5}
+.proof .proof-tools{flex-wrap:wrap;gap:6px}
+.proof .proof-tools #marks{width:auto;padding-inline:10px}
+#marks[aria-pressed=true]{background:#eef1ff;color:#2e3e99}
+.marks-off .proof-mark{display:none!important}
+.review-form [id]{scroll-margin-top:94px}
+.intake{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(260px,1fr);gap:22px;align-items:start}
+.page-wrap .intake .form-card,.page-wrap[data-page=tracker] .form-card{max-width:none;width:100%;margin-inline:0}
+.page-wrap .upload-dropzone{background:#f6f7ff;border:2px dashed #aab4ed;border-radius:15px}
+.page-wrap .upload-dropzone:is(:hover,:focus-within,.is-dragging,.file-ready){background:#edf0ff;border-color:#4653d4}
+.page-wrap .upload-file-name{overflow-wrap:anywhere}
+.intake-side ol{list-style:none;padding:0;counter-reset:step;margin:1.5rem 0 0}
+.intake-side li{position:relative;padding-left:46px;counter-increment:step}
+.intake-side li:before{content:counter(step);position:absolute;left:0;top:0;border-radius:11px;background:#ecefff;color:#3946b7;font-weight:700;padding:6px 13px}
+.intake-side li p{font-size:.91rem;color:#56637e}
+[data-page=bill_analysis] .col-md-4:last-child .metric-card{background:linear-gradient(125deg,#222e84,#5362e2);color:white}
+[data-page=bill_analysis] .col-md-4:last-child .metric-card :is(strong,span,small){color:white}
+.record-filter #sort-records{width:auto;max-width:100%}
+.reading-preview:not(:empty),.page-wrap .dost-result{display:block;background:#f1f3ff;border-left:4px solid #5261dc;border-radius:10px;padding:16px;color:#243774}
+.reading-preview.reading-warning{background:#fff5dd;border-color:#bc760c;color:#884508}
+.page-wrap[data-page=assistant]{max-width:1060px}
+#dostForm textarea{font-size:1.05rem;padding:18px;min-height:140px;background:#f8f9ff;line-height:1.7}
+.dost-result p{white-space:pre-wrap;line-height:1.8;margin-top:1rem;overflow-wrap:anywhere}
+.dost-result[hidden]{display:none!important}
+#copy-answer{margin-left:10px}
+body:has(#dostForm) #assistantLauncher{display:none}
+@media(max-width:920px){.intake{grid-template-columns:1fr}.intake>*{min-width:0}}
+@media(max-width:575px){
+  .page-wrap .check-nav{gap:5px}
+  .check-nav a{padding:.4rem .5rem}
+  .record-filter #sort-records{width:100%}
+  .page-wrap .metric-card strong{font-size:1.25rem}
+  .bill-actions .btn{flex:auto}
+  #field-count{margin:0}
+}
+.authenticated-actions #assistantLauncher{position:static;display:inline-flex;align-items:center;gap:6px;width:auto;height:36px;min-width:36px;padding:0 12px;border-radius:10px;font-size:.84rem;box-shadow:none;transform:none}
+[data-page=bill_analysis] .metric-card{height:100%}
+@media(max-width:980px){.authenticated-actions #assistantLauncher .assistant-launcher-label{display:none}}
+@media(max-width:575px){.authenticated-actions #assistantLauncher{padding:0 8px;justify-content:center}}

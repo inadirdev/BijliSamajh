@@ -29,3 +29,6 @@ data/rewdp_metadata/
 
 # Postman local environment globals
 postman/globals/
+instance/*.gguf*
+instance/llama-cpu/
+instance/llama-cpu.zip

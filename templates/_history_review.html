@@ -1,0 +1,20 @@
+{% if bill.get('printed_history') %}
+<section class="surface-card mb-4 ledger-edit" id="printed-history">
+<p class="eyebrow">Statement history</p><h2>Previous 12 months</h2>
+<p>Check the dates and values against the two printed columns. Months follow the bill month in chronological order. Uncheck any row to exclude it. Blank cells stay unknown.</p>
+{% if 'net_meter' in bill.provider_format %}<p>Negative units represent net exports. Keep the minus sign.</p>{% endif %}
+<div class="ledger-grid"><span>Use</span><span>Month</span><span>kWh</span><span>Bill (Rs.)</span><span>Paid (Rs.)</span></div>
+{% set prior = session.get('bill_review_values',{}) %}
+{% for row in bill.printed_history %}
+{% set i=loop.index0 %}
+<div class="ledger-grid">
+<input type="checkbox" name="use_{{ i }}" value="yes" aria-label="Include {{ row[0] }}" {{ 'checked' if not prior or prior.get('use_'~i) }}>
+<strong>{{ row[0] }}</strong>
+{% for key in ['Units','Bill','Payment'] %}
+{% set field='h'~i~'_'~loop.index0 %}
+<input type="number" step="1" min="-99999999" max="99999999" name="{{ field }}" aria-label="{{ key }} {{ row[0] }}" value="{{ prior.get(field,row[loop.index] if row[loop.index] is not none else '') }}">
+{% endfor %}
+</div>
+{% endfor %}
+</section>
+{% endif %}

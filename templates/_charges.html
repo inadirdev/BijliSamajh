@@ -1,0 +1,35 @@
+<section class="surface-card mb-4 statement-panel" aria-labelledby="charge-title">
+  <div class="statement-heading">
+    <div><span class="statement-tag">PKR &nbsp; / &nbsp; BILL DETAILS</span>
+    <h2 id="charge-title">Charge breakdown</h2></div>
+    {% if charge_labels is defined %}<span class="statement-badge">{{ bill.get('charges', {})|length }} suggested</span>{% endif %}
+  </div>
+  {% if charge_labels is defined %}
+  <p class="muted">Check each line against your bill. Enter credits as negative amounts. Leave missing charges blank and skip any printed subtotals.</p>
+  <div class="statement-grid">
+    {% for key, entry in charge_labels.items() %}
+    <div class="statement-field">
+      <label for="charge_{{ key }}">{{ entry[0] }}</label>
+      {% if key in bill.get('charge_conflicts', []) %}<small class="text-danger">Multiple values found. Check bill.</small>
+      {% elif key in bill.get('charges', {}) %}<small>Detected</small>{% endif %}
+      <div class="input-group"><span class="input-group-text">Rs.</span>
+        <input class="form-control" type="number" step="0.01" min="-9999999999.99" max="9999999999.99" placeholder="Optional" id="charge_{{ key }}" name="charge_{{ key }}" value="{{ charge_values[key] }}" data-charge>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="statement-total" aria-live="polite"><div>Itemized subtotal<strong id="charge-total">No entries yet</strong></div><div>Payable minus subtotal<strong id="charge-gap">Pending</strong></div></div>
+  <script defer src="{{ url_for('static', filename='charges.js') }}"></script>
+  {% elif charges.items_list %}
+  <button type="button" class="btn btn-sm btn-outline-primary" aria-pressed="false" id="charge-share">Show % of positive charges</button>
+  {% for label, amount, width, credit in charges.items_list %}
+    <div class="statement-line"><span>{{ label|replace(' (omit if itemized)','') }}</span><div aria-hidden="true"><i class="{{ 'credit' if credit }}" style="width:{{ width }}%"></i></div><strong>Rs. {{ amount }}</strong></div>
+  {% endfor %}
+  <div class="statement-total"><div>Itemized subtotal<strong>Rs. {{ charges.total }}</strong></div><div>Payable minus subtotal<strong>{{ 'Rs. {:,.2f}'.format(charges.difference) if charges.difference is not none else 'No payable amount' }}</strong></div></div>
+  {% else %}
+  <p class="muted mb-0">No individual charges were recorded for this bill.</p>
+  {% endif %}
+  {% if charge_labels is defined or charges.items_list %}
+  <p class="scope-note mt-2 mb-0">A difference can reflect other charges, credits or rounding. Check the original bill before drawing conclusions.</p>
+  {% endif %}
+</section>

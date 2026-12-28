@@ -1,18 +1,25 @@
 {% extends "base.html" %}
 {% block title %}Bijli Dost AI{% endblock %}
 {% block content %}
-<div class="page-intro"><p class="eyebrow">LOCAL EXPLANATION HELPER</p><h1>Ask Bijli Dost AI</h1><p>Get help understanding bill terms, the extraction review, your verified records, and application features. This is a local rule-based helper, not a connected LLM or utility service.</p></div>
-<section class="surface-card assistant-card">
-  <div class="assistant-disclosure"><strong>Privacy:</strong> Questions are processed locally and are not sent to an external AI service.</div>
-  {% if answer %}
-  <div class="assistant-answer mt-4" aria-live="polite"><span class="assistant-avatar" aria-hidden="true">B</span><div><strong>Your record-based answer</strong><p class="mb-0 mt-2">{{ answer }}</p></div></div>
-  {% endif %}
-  <form method="post" class="mt-4">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token_value }}">
-    <label class="form-label" for="question">Your question</label>
-    <textarea class="form-control" id="question" name="question" rows="3" maxlength="1000" placeholder="For example: How many units did I use per day?" required>{{ question }}</textarea>
-    <div class="form-text">Ask about units, daily use, bill amount, comparisons, meter tracking or current alerts.</div>
-    <button class="btn btn-primary mt-3" type="submit">Ask about my records</button>
-  </form>
-</section>
-{% endblock %}
+<div class="page-intro"><p class="eyebrow">PRIVATE · ON THIS COMPUTER</p><h1>Ask Bijli Dost AI</h1>
+<p>Choose a confirmed bill and ask about usage, solar imports or charges. Your answers use the selected bill and saved readings.</p></div>
+<section class="surface-card">
+<form method="post" id="dostForm">
+<input type="hidden" name="csrf_token" value="{{ csrf_token_value }}">
+<div class="row g-3 mb-3"><div class="col-md-7">
+<label class="form-label" for="dostBill">Bill to explain</label>
+<select class="form-select" id="dostBill" name="bill_id">
+{% for b in records %}<option value="{{ b.id }}" {% if (request.form.get('bill_id') or request.args.get('bill')) == b.id|string %}selected{% endif %}>{{ month(b) or 'Undated' }} · #{{ b.id }} · {{ 'Rs. {:,.2f}'.format(b.payable_amount) if b.payable_amount is not none else 'Amount unavailable' }}</option>{% else %}<option value="">No verified bills</option>{% endfor %}
+</select></div><div class="col-md-5"><label class="form-label" for="dostLang">Reply language</label>
+<select class="form-select" id="dostLang" name="language">{% include "_languages.html" %}</select></div></div>
+<div class="question-chips" hidden>{% for prompt in ['Explain my bill','How can I save electricity?','Mera bill samjhao','میرا بل سمجھائیں'] %}<button type="button" dir="auto">{{ prompt }}</button>{% endfor %}</div>
+<label class="form-label" for="question">Your question</label>
+<textarea class="form-control" dir="auto" id="question" name="question" rows="3" maxlength="1000" placeholder="Explain my bill · Mera bill samjhao · میرا بل سمجھائیں" required>{{ question }}</textarea>
+<div class="bill-actions mt-3"><button class="btn btn-primary" type="submit">Ask Bijli Dost</button>
+<button class="btn btn-outline-primary" type="button" id="reset-question">Clear</button>
+<output id="question-count"></output></div>
+</form>
+{% if answer %}<div class="dost-result mt-4"><strong>{{ status.label }}</strong> <button type="button" class="btn btn-sm btn-outline-primary" id="copy-answer">Copy answer</button><p dir="auto">{{ answer }}</p>
+{% if source %}<a href="{{ url_for('bill_analysis',bill_id=source) }}">Check source bill #{{ source }} →</a>{% endif %}</div>{% endif %}
+<p class="form-text mt-3">No external AI service receives your question. Each question stands alone. Check advice against your bill. If the model is unavailable or its answer fails validation, a local rules summary appears.</p>
+</section>{% endblock %}

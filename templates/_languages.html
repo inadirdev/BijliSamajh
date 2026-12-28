@@ -1,0 +1,1 @@
+{% for code,label in [('auto','Auto'),('en','English'),('ur','اردو'),('roman','Roman Urdu')] %}<option value="{{ code }}" {% if request.form.get('language') == code %}selected{% endif %}>{{ label }}</option>{% endfor %}

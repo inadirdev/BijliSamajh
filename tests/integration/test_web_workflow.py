@@ -82,7 +82,7 @@ def test_dashboard_bill_upload_review_confirmation_history_and_chart(tmp_path):
     assert b"33.33" not in history.data  # period table shows rates, not change percentages
     dashboard = client.get("/")
     assert dashboard.status_code == 200
-    assert b"Units by billing period" in dashboard.data
+    assert b"Billing trends" in dashboard.data
     assert b"Electricity Bill Intelligence" in dashboard.data
     assert b"Smart Bill Analysis" in dashboard.data
     assert b"Bijli Dost AI" in dashboard.data
@@ -466,3 +466,59 @@ def test_upload_page_provides_dropzone_and_safe_processing_error(tmp_path):
     )
     assert b"The file is not a readable PDF" in response.data
     assert b"Traceback" not in response.data
+
+def test_statement_review_and_report(tmp_path):
+    client = create_test_app(tmp_path).test_client()
+    text = """Bill Month: NOV 2026
+Reading Date: 22 NOV 2026
+Due Date: 05 DEC 2026
+Units Consumed: 200
+Cost of Electricity: 5,000
+GST: 800
+FPA: (120.50)
+Payable Within Due Date: 5679.50"""
+    response = client.post("/upload", data={"bill_pdf": (io.BytesIO(pdf_bytes(text)), "sample.pdf")}, follow_redirects=True)
+    for value in (b'2026-11', b'2026-12-05', b'2026-11-22', b'-120.50', b'5000', b'5679.5'):
+        assert value in response.data
+    form = {"confirm_review": "yes", "charge_energy": "5000", "charge_gst": "810",
+            "charge_fuel": "-120.50", "payable_amount": "5679.50"}
+    assert client.post("/confirm", data=dict(form, charge_gst="nan")).location.endswith("/review")
+    html = client.post("/confirm", data=form, follow_redirects=True).data
+    assert b"5,689.50" in html and b"-10.00" in html
+    with pymupdf.open(stream=client.get("/analysis/1/report.pdf").data, filetype="pdf") as pdf:
+        assert "General sales tax: 810.00" in "".join(page.get_text() for page in pdf)
+
+
+def test_preview_is_private_and_released(tmp_path):
+    app = create_test_app(tmp_path)
+    client = app.test_client()
+    def upload():
+        pdf = pdf_bytes("Units Consumed: 120\nBilling Days: 31\nPayable Amount: 4500")
+        page = client.post("/upload", data={"bill_pdf": (io.BytesIO(pdf), "test.pdf")}, follow_redirects=True)
+        assert b'data-source="reported_units"' in page.data
+        with client.session_transaction() as session:
+            return "/review/preview/" + session["preview_key"]
+
+    url = upload()
+    response = client.get(url)
+    assert response.mimetype == "image/jpeg" and "no-store" in response.headers["Cache-Control"]
+    assert app.test_client().get(url).status_code == 404
+    replacement = upload()
+    assert client.get(url).status_code == 404
+    client.post("/confirm", data={"confirm_review": "yes", "payable_amount": "4500"})
+    assert client.get(replacement).status_code == 404
+
+
+def test_dashboard_chat_scoped_bill_and_language(tmp_path):
+    app = create_test_app(tmp_path)
+    client = app.test_client()
+    upload_and_confirm(client, bill_text("01/10/2026", "30/10/2026", 12320, 12500, 180, 6900))
+    upload_and_confirm(client, bill_text("01/11/2026", "30/11/2026", 12500, 12740, 240, 8650))
+    payload = {"question":"Mera bill samjhao", "bill_id":"1", "language":"auto"}
+    reply = client.post("/api/assistant/chat", json=payload).json
+    assert reply["bill_id"] == 1 and "Adaigi" in reply["answer"]
+    assert "6900" in reply["answer"] and "8650" not in reply["answer"]
+    assert client.post("/api/assistant/chat", json=dict(payload, bill_id=999)).status_code == 400
+    assert client.post("/api/assistant/chat", json=dict(payload, language="xyz")).status_code == 400
+    page = client.post("/assistant", data=dict(payload, language="ur"))
+    assert "واجب الادا" in page.get_data(as_text=True)
